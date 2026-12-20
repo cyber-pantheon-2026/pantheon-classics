@@ -984,7 +984,13 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
         className="pc-panel"
         style={{
           padding: 14,
-          background: 'radial-gradient(ellipse at 50% 45%, rgba(16, 86, 66, 0.6), rgba(10, 8, 22, 0.92))',
+          backgroundColor: '#0b3838',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(14, 71, 66, 0.34) 0%, rgba(7, 22, 34, 0.72) 100%), var(--pc-tex-mahjong-mat)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.34)',
+          boxShadow:
+            '0 16px 38px rgba(0, 0, 0, 0.65), 0 0 22px rgba(0, 245, 255, 0.14), inset 0 0 26px rgba(0, 0, 0, 0.45)',
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
           gap: 10,
@@ -999,8 +1005,9 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
               style={{
                 padding: '9px 10px',
                 borderRadius: 11,
-                border: isTurn ? '1.5px solid var(--pc-gold-bright)' : '1px solid rgba(226,194,125,0.22)',
-                background: isTurn ? 'rgba(226,194,125,0.12)' : 'rgba(8, 18, 22, 0.65)',
+                border: isTurn ? '1.5px solid var(--pc-gold-bright)' : '1px solid rgba(0, 245, 255, 0.22)',
+                background: isTurn ? 'rgba(226, 194, 125, 0.14)' : 'rgba(6, 22, 26, 0.52)',
+                boxShadow: 'inset 0 0 14px rgba(0, 0, 0, 0.35)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 7,

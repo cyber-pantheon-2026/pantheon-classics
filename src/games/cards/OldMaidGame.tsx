@@ -583,7 +583,13 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 14,
-          background: 'radial-gradient(circle, rgba(22, 74, 62, 0.72), rgba(11, 16, 30, 0.92))',
+          backgroundColor: '#0b4638',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(20, 94, 76, 0.32) 0%, rgba(7, 24, 24, 0.68) 100%), var(--pc-tex-billiards-felt)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.38)',
+          boxShadow:
+            '0 14px 36px rgba(0, 0, 0, 0.62), 0 0 20px rgba(0, 245, 255, 0.15), inset 0 0 24px rgba(0, 0, 0, 0.44)',
         }}
       >
         {isHumanTurn && donorInfo ? (

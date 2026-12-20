@@ -808,7 +808,13 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
         className="pc-panel"
         style={{
           padding: '16px 18px',
-          background: 'radial-gradient(ellipse at 50% 45%, rgba(18, 90, 68, 0.56), rgba(11, 8, 26, 0.92))',
+          backgroundColor: '#0b3838',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(14, 71, 66, 0.32) 0%, rgba(8, 20, 32, 0.72) 100%), var(--pc-tex-mahjong-mat)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.34)',
+          boxShadow:
+            '0 16px 38px rgba(0, 0, 0, 0.65), 0 0 20px rgba(0, 245, 255, 0.14), inset 0 0 26px rgba(0, 0, 0, 0.45)',
           display: 'grid',
           gridTemplateColumns: '1fr auto',
           gap: 16,

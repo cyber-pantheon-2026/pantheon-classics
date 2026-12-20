@@ -471,9 +471,12 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
         style={{
           padding: 14,
           width: 'min(94vw, 540px)',
-          background: 'linear-gradient(155deg, #321b18 0%, #1b0e12 100%)',
+          backgroundColor: '#2a1614',
+          backgroundImage:
+            'linear-gradient(155deg, rgba(58, 30, 22, 0.72) 0%, rgba(27, 14, 18, 0.86) 100%), var(--pc-tex-board-wood)',
+          backgroundSize: 'cover, 280px 280px',
           border: '2px solid var(--pc-gold-border-strong)',
-          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.74)',
+          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.74), inset 0 1px 0 rgba(250, 227, 170, 0.28)',
         }}
       >
         <div
@@ -496,12 +499,17 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
               const isLast = lastMove !== null && (lastMove.from === sq || lastMove.to === sq);
               const isKingChecked = checkedKingSquare === sq;
 
-              let bg = isLight ? '#ead8b8' : '#734a2d';
+              let tint = isLight
+                ? 'linear-gradient(145deg, rgba(246, 232, 200, 0.76) 0%, rgba(232, 208, 166, 0.72) 100%)'
+                : 'linear-gradient(145deg, rgba(96, 56, 30, 0.74) 0%, rgba(72, 38, 20, 0.78) 100%)';
               if (isLast) {
-                bg = isLight ? '#dfcc82' : '#8d6b32';
+                tint = isLight
+                  ? 'linear-gradient(145deg, rgba(236, 214, 126, 0.78) 0%, rgba(212, 184, 98, 0.76) 100%)'
+                  : 'linear-gradient(145deg, rgba(144, 108, 42, 0.76) 0%, rgba(114, 82, 30, 0.8) 100%)';
               }
               if (isSelected) {
-                bg = '#c89e48';
+                tint =
+                  'linear-gradient(145deg, rgba(216, 172, 74, 0.82) 0%, rgba(182, 136, 48, 0.82) 100%)';
               }
 
               return (
@@ -514,9 +522,13 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
                     position: 'relative',
                     width: '100%',
                     height: '100%',
-                    background: isKingChecked
-                      ? `radial-gradient(circle, rgba(244, 63, 94, 0.92) 0%, rgba(159, 18, 57, 0.78) 62%, ${bg} 100%)`
-                      : bg,
+                    backgroundColor: isLight ? '#ead8b8' : '#6c4226',
+                    backgroundImage: isKingChecked
+                      ? `radial-gradient(circle, rgba(244, 63, 94, 0.92) 0%, rgba(159, 18, 57, 0.78) 62%, transparent 100%), ${tint}, var(--pc-tex-board-wood)`
+                      : `${tint}, var(--pc-tex-board-wood)`,
+                    backgroundSize: isKingChecked
+                      ? 'cover, cover, 260px 260px'
+                      : 'cover, 260px 260px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',

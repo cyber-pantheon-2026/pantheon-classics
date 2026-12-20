@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, PartySeat } from '../../types/classics';
 
 const W = 540;
@@ -683,12 +684,19 @@ export const BowlingGame: React.FC<GameComponentProps> = ({
       if (!ctx) return;
       const st = stateRef.current;
 
-      // Obsidian starlight hall backdrop
+      // Obsidian starlight hall backdrop with subtle cyber-grid texture
       const hallGrad = ctx.createLinearGradient(0, 0, 0, H);
       hallGrad.addColorStop(0, '#0a0718');
       hallGrad.addColorStop(1, '#140e2a');
       ctx.fillStyle = hallGrad;
       ctx.fillRect(0, 0, W, H);
+      const gridTex = getSurfaceTextureSource('cyberGrid');
+      if (gridTex) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(gridTex, 0, 0, W, H);
+        ctx.restore();
+      }
 
       // Left & right glowing gutters
       ctx.fillStyle = '#070512';
@@ -698,14 +706,26 @@ export const BowlingGame: React.FC<GameComponentProps> = ({
       ctx.lineWidth = 2;
       ctx.strokeRect(LANE_L - GUTTER_W, 24, LANE_W + GUTTER_W * 2, H - 48);
 
-      // Polished mahogany bowling lane with plank grain
+      // Polished maple bowling lane with plank texture + perspective gloss overlay
+      const laneTex = getSurfaceTextureSource('bowlingLane');
+      if (laneTex) {
+        ctx.drawImage(laneTex, LANE_L, 24, LANE_W, H - 48);
+      }
       const laneGrad = ctx.createLinearGradient(LANE_L, 0, LANE_R, 0);
-      laneGrad.addColorStop(0, '#4f2718');
-      laneGrad.addColorStop(0.22, '#7b4125');
-      laneGrad.addColorStop(0.5, '#965632');
-      laneGrad.addColorStop(0.78, '#7b4125');
-      laneGrad.addColorStop(1, '#4f2718');
+      laneGrad.addColorStop(0, laneTex ? 'rgba(64, 30, 14, 0.45)' : '#4f2718');
+      laneGrad.addColorStop(0.22, laneTex ? 'rgba(110, 56, 26, 0.2)' : '#7b4125');
+      laneGrad.addColorStop(0.5, laneTex ? 'rgba(255, 244, 214, 0.08)' : '#965632');
+      laneGrad.addColorStop(0.78, laneTex ? 'rgba(110, 56, 26, 0.2)' : '#7b4125');
+      laneGrad.addColorStop(1, laneTex ? 'rgba(64, 30, 14, 0.45)' : '#4f2718');
       ctx.fillStyle = laneGrad;
+      ctx.fillRect(LANE_L, 24, LANE_W, H - 48);
+
+      // Subtle vertical perspective polish along lane length
+      const laneDepthGrad = ctx.createLinearGradient(0, 24, 0, H - 24);
+      laneDepthGrad.addColorStop(0, 'rgba(18, 12, 34, 0.35)');
+      laneDepthGrad.addColorStop(0.45, 'rgba(0, 245, 255, 0.04)');
+      laneDepthGrad.addColorStop(1, 'rgba(255, 250, 232, 0.08)');
+      ctx.fillStyle = laneDepthGrad;
       ctx.fillRect(LANE_L, 24, LANE_W, H - 48);
 
       // Vertical wooden planks

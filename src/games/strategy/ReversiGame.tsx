@@ -415,15 +415,19 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
         </div>
       )}
 
-      {/* 8x8 Luxury Emerald & Mahogany Board */}
+      {/* 8x8 Luxury Emerald Felt & Wood Frame Board */}
       <div
         className="pc-panel"
         style={{
           padding: 14,
           width: 'min(94vw, 520px)',
-          background: 'linear-gradient(155deg, #2d181e 0%, #190d16 100%)',
+          backgroundColor: '#2d181e',
+          backgroundImage:
+            'linear-gradient(155deg, rgba(64, 34, 24, 0.72) 0%, rgba(28, 14, 18, 0.86) 100%), var(--pc-tex-board-wood)',
+          backgroundSize: 'cover, 280px 280px',
           border: '2px solid var(--pc-gold-border-strong)',
-          boxShadow: '0 20px 46px rgba(0, 0, 0, 0.72)',
+          boxShadow:
+            '0 20px 46px rgba(0, 0, 0, 0.72), 0 0 22px rgba(0, 245, 255, 0.16), inset 0 1px 0 rgba(250, 227, 170, 0.32)',
         }}
       >
         <div
@@ -431,9 +435,14 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
             display: 'grid',
             gridTemplateColumns: 'repeat(8, 1fr)',
             gap: 3,
-            padding: 5,
+            padding: 6,
             borderRadius: 10,
-            background: 'linear-gradient(145deg, #b89146 0%, #6d5022 100%)',
+            backgroundColor: '#0c4a3b',
+            backgroundImage:
+              'radial-gradient(ellipse at 50% 45%, rgba(16, 108, 86, 0.22) 0%, rgba(5, 34, 27, 0.45) 100%), var(--pc-tex-billiards-felt)',
+            backgroundSize: 'cover, 320px 320px',
+            border: '2px solid rgba(226, 194, 125, 0.72)',
+            boxShadow: 'inset 0 0 24px rgba(0, 0, 0, 0.52), 0 0 12px rgba(0, 245, 255, 0.14)',
             aspectRatio: '1 / 1',
           }}
         >
@@ -459,11 +468,12 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
                     height: '100%',
                     borderRadius: 5,
                     background: isCorner
-                      ? 'radial-gradient(circle at 35% 35%, #16604e 0%, #0b3c31 100%)'
-                      : 'radial-gradient(circle at 35% 35%, #125243 0%, #093329 100%)',
+                      ? 'radial-gradient(circle at 35% 35%, rgba(34, 152, 124, 0.32) 0%, rgba(9, 46, 38, 0.36) 100%)'
+                      : 'radial-gradient(circle at 35% 35%, rgba(18, 96, 78, 0.22) 0%, rgba(7, 38, 30, 0.38) 100%)',
+                    border: '1px solid rgba(226, 194, 125, 0.36)',
                     boxShadow: isLast
-                      ? 'inset 0 0 0 2px rgba(250, 227, 170, 0.92)'
-                      : 'inset 0 1px 4px rgba(0, 0, 0, 0.45)',
+                      ? 'inset 0 0 0 2px rgba(250, 227, 170, 0.92), 0 0 10px rgba(0, 245, 255, 0.22)'
+                      : 'inset 0 1px 4px rgba(0, 0, 0, 0.42)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',

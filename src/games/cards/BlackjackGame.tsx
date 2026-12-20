@@ -565,7 +565,13 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
           flexDirection: 'column',
           alignItems: 'center',
           gap: 10,
-          background: 'radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.28), rgba(13, 18, 34, 0.9))',
+          backgroundColor: '#0a4437',
+          backgroundImage:
+            'radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.28) 0%, rgba(7, 36, 30, 0.56) 62%, rgba(5, 22, 20, 0.78) 100%), var(--pc-tex-billiards-felt)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.36)',
+          boxShadow:
+            '0 14px 34px rgba(0, 0, 0, 0.62), 0 0 20px rgba(0, 245, 255, 0.14), inset 0 0 24px rgba(0, 0, 0, 0.44)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -640,8 +646,14 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 10,
-                borderColor: isTurn ? '#fae3aa' : undefined,
-                boxShadow: isTurn ? '0 0 22px rgba(250, 227, 170, 0.25)' : undefined,
+                backgroundColor: '#0b4235',
+                backgroundImage:
+                  'radial-gradient(ellipse at 50% 45%, rgba(16, 86, 68, 0.28) 0%, rgba(6, 26, 22, 0.72) 100%), var(--pc-tex-billiards-felt)',
+                backgroundSize: 'cover, 320px 320px',
+                borderColor: isTurn ? '#fae3aa' : 'rgba(226, 194, 125, 0.36)',
+                boxShadow: isTurn
+                  ? '0 0 22px rgba(250, 227, 170, 0.28), 0 0 14px rgba(0, 245, 255, 0.16), inset 0 0 20px rgba(0, 0, 0, 0.38)'
+                  : 'inset 0 0 20px rgba(0, 0, 0, 0.42)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>

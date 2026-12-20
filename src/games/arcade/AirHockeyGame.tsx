@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, PartySeat } from '../../types/classics';
 
 const W = 520;
@@ -538,11 +539,15 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
       if (!ctx) return;
       const st = stateRef.current;
 
-      // Obsidian-velvet rink surface
+      // Brushed metallic neon air hockey rink surface
+      const rinkTex = getSurfaceTextureSource('airhockeyRink');
+      if (rinkTex) {
+        ctx.drawImage(rinkTex, 0, 0, W, H);
+      }
       const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, '#0f0b22');
-      bgGrad.addColorStop(0.5, '#090716');
-      bgGrad.addColorStop(1, '#0f0b22');
+      bgGrad.addColorStop(0, rinkTex ? 'rgba(15, 11, 34, 0.36)' : '#0f0b22');
+      bgGrad.addColorStop(0.5, rinkTex ? 'rgba(9, 7, 22, 0.24)' : '#090716');
+      bgGrad.addColorStop(1, rinkTex ? 'rgba(15, 11, 34, 0.36)' : '#0f0b22');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 

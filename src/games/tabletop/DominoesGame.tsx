@@ -421,7 +421,13 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
         className="pc-panel"
         style={{
           padding: '16px 18px',
-          background: 'radial-gradient(ellipse at 50% 45%, rgba(18, 92, 72, 0.52), rgba(11, 8, 26, 0.9))',
+          backgroundColor: '#4c2c1a',
+          backgroundImage:
+            'linear-gradient(155deg, rgba(84, 48, 24, 0.64) 0%, rgba(44, 24, 14, 0.78) 100%), var(--pc-tex-board-wood)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '2px solid var(--pc-gold-border-strong)',
+          boxShadow:
+            '0 18px 42px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(250, 227, 170, 0.32)',
           display: 'flex',
           flexDirection: 'column',
           gap: 14,
@@ -476,8 +482,12 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
             padding: '18px 12px',
             minHeight: 112,
             borderRadius: 12,
-            border: '1px solid rgba(226,194,125,0.2)',
-            background: 'rgba(5, 22, 18, 0.52)',
+            border: '1px solid rgba(250, 227, 170, 0.3)',
+            backgroundColor: '#351f12',
+            backgroundImage:
+              'radial-gradient(ellipse at 50% 45%, rgba(92, 56, 30, 0.42) 0%, rgba(28, 15, 9, 0.78) 100%), var(--pc-tex-board-wood)',
+            backgroundSize: 'cover, 280px 280px',
+            boxShadow: 'inset 0 4px 16px rgba(0, 0, 0, 0.65)',
             justifyContent: chain.length <= 7 ? 'center' : 'flex-start',
           }}
         >

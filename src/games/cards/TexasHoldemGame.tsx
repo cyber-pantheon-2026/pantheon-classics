@@ -719,7 +719,13 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
           flexDirection: 'column',
           alignItems: 'center',
           gap: 10,
-          background: 'radial-gradient(circle, rgba(16, 82, 66, 0.78), rgba(8, 22, 24, 0.92))',
+          backgroundColor: '#0a483a',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(18, 98, 78, 0.32) 0%, rgba(6, 26, 22, 0.68) 100%), var(--pc-tex-billiards-felt)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.38)',
+          boxShadow:
+            '0 16px 38px rgba(0, 0, 0, 0.65), 0 0 22px rgba(0, 245, 255, 0.16), inset 0 0 26px rgba(0, 0, 0, 0.46)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: '0.82rem', fontWeight: 800 }}>

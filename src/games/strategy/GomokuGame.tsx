@@ -472,9 +472,13 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
         className="pc-panel"
         style={{
           padding: 14,
-          background: 'linear-gradient(150deg, #3c2214 0%, #24130d 100%)',
+          backgroundColor: '#2c1810',
+          backgroundImage:
+            'linear-gradient(150deg, rgba(60, 34, 20, 0.72) 0%, rgba(32, 16, 12, 0.88) 100%), var(--pc-tex-board-wood)',
+          backgroundSize: 'cover, 280px 280px',
           border: '2px solid var(--pc-gold-border-strong)',
-          boxShadow: '0 18px 46px rgba(0, 0, 0, 0.72), inset 0 0 24px rgba(250, 227, 170, 0.12)',
+          boxShadow:
+            '0 18px 46px rgba(0, 0, 0, 0.72), 0 0 22px rgba(0, 245, 255, 0.14), inset 0 0 24px rgba(250, 227, 170, 0.14)',
           width: 'min(94vw, 580px)',
         }}
       >
@@ -484,9 +488,12 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
             width: '100%',
             aspectRatio: '1 / 1',
             borderRadius: 10,
-            background:
-              'radial-gradient(ellipse at 30% 25%, #e8c488 0%, #d4a45e 52%, #b98541 100%)',
-            boxShadow: 'inset 0 0 0 1.5px rgba(72, 42, 16, 0.55), inset 0 6px 24px rgba(255, 240, 200, 0.25)',
+            backgroundColor: '#cfa05c',
+            backgroundImage:
+              'radial-gradient(ellipse at 30% 25%, rgba(248, 224, 174, 0.44) 0%, rgba(212, 164, 94, 0.24) 52%, rgba(138, 86, 36, 0.42) 100%), var(--pc-tex-board-wood)',
+            backgroundSize: 'cover, 360px 360px',
+            boxShadow:
+              'inset 0 0 0 1.5px rgba(72, 42, 16, 0.65), inset 0 6px 24px rgba(255, 240, 200, 0.22), 0 0 14px rgba(0, 245, 255, 0.14)',
             padding: '4.5%',
             userSelect: 'none',
           }}

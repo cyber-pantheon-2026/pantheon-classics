@@ -525,19 +525,35 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
           alignItems: 'start',
         }}
       >
-        {/* Left: Luxury Dice Tray */}
+        {/* Left: Luxury Wood-Rimmed Felt Dice Tray */}
         <div
           className="pc-panel"
           style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 18,
-            padding: '22px 18px',
-            background:
-              'radial-gradient(circle at 50% 35%, rgba(16, 86, 68, 0.55), rgba(14, 10, 30, 0.92))',
+            padding: 12,
+            backgroundColor: '#4a2917',
+            backgroundImage:
+              'linear-gradient(155deg, rgba(84, 46, 22, 0.65) 0%, rgba(38, 19, 12, 0.82) 100%), var(--pc-tex-board-wood)',
+            backgroundSize: 'cover, 280px 280px',
+            border: '2px solid var(--pc-gold-border-strong)',
+            boxShadow: '0 18px 42px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(250, 227, 170, 0.35)',
           }}
         >
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 18,
+              padding: '20px 16px',
+              borderRadius: 12,
+              backgroundColor: '#0b4739',
+              backgroundImage:
+                'radial-gradient(circle at 50% 35%, rgba(18, 96, 76, 0.3) 0%, rgba(6, 26, 22, 0.68) 100%), var(--pc-tex-billiards-felt)',
+              backgroundSize: 'cover, 300px 300px',
+              border: '1.5px solid rgba(0, 245, 255, 0.32)',
+              boxShadow: 'inset 0 6px 22px rgba(0, 0, 0, 0.58), 0 0 16px rgba(0, 245, 255, 0.12)',
+            }}
+          >
           <div style={{ fontSize: '0.82rem', color: 'var(--pc-gold)', fontWeight: 700, letterSpacing: '0.08em' }}>
             {pick({
               'zh-TW': '✦ 星界翡翠骰盤 ✦',
@@ -635,6 +651,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
                 </span>
               </div>
             ))}
+          </div>
           </div>
         </div>
 

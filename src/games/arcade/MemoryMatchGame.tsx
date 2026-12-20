@@ -522,10 +522,19 @@ export const MemoryMatchGame: React.FC<GameComponentProps> = ({
 
       {/* 5x4 Ornate 3D Flip Card Grid + 60 FPS Sparkle Overlay */}
       <div
+        className="pc-panel"
         style={{
           position: 'relative',
           width: '100%',
           maxWidth: 740,
+          padding: 14,
+          backgroundColor: '#0a3335',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(14, 71, 66, 0.34) 0%, rgba(7, 20, 32, 0.72) 100%), var(--pc-tex-mahjong-mat)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.36)',
+          boxShadow:
+            '0 16px 40px rgba(0, 0, 0, 0.66), 0 0 22px rgba(0, 245, 255, 0.14), inset 0 0 26px rgba(0, 0, 0, 0.45)',
         }}
       >
         <div

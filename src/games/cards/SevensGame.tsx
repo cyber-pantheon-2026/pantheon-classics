@@ -392,7 +392,13 @@ export const SevensGame: React.FC<GameComponentProps> = ({
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
-          background: 'radial-gradient(circle, rgba(16, 78, 62, 0.72), rgba(8, 22, 24, 0.92))',
+          backgroundColor: '#0b4739',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(18, 94, 76, 0.3) 0%, rgba(6, 26, 22, 0.68) 100%), var(--pc-tex-billiards-felt)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.36)',
+          boxShadow:
+            '0 14px 36px rgba(0, 0, 0, 0.62), 0 0 20px rgba(0, 245, 255, 0.14), inset 0 0 24px rgba(0, 0, 0, 0.45)',
           overflowX: 'auto',
         }}
       >

@@ -370,11 +370,16 @@ export const MinesweeperGame: React.FC<GameComponentProps> = ({ seats, onComplet
       <div
         className="pc-panel"
         style={{
-          padding: 12,
+          padding: 14,
           overflowX: 'auto',
           maxWidth: '100%',
-          background: 'linear-gradient(155deg, rgba(16, 12, 34, 0.96), rgba(8, 22, 20, 0.96))',
-          borderColor: 'var(--pc-gold-border-strong)',
+          backgroundColor: '#0e1328',
+          backgroundImage:
+            'linear-gradient(155deg, rgba(18, 24, 52, 0.68) 0%, rgba(8, 14, 28, 0.86) 100%), var(--pc-tex-cyber-grid)',
+          backgroundSize: 'cover, 280px 280px',
+          borderColor: 'rgba(0, 245, 255, 0.44)',
+          boxShadow:
+            '0 18px 44px rgba(0, 0, 0, 0.72), 0 0 24px rgba(0, 245, 255, 0.14), inset 0 1px 0 rgba(0, 245, 255, 0.28)',
         }}
       >
         <div

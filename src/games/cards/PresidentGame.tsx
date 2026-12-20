@@ -574,7 +574,13 @@ export const PresidentGame: React.FC<GameComponentProps> = ({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 10,
-          background: 'radial-gradient(circle, rgba(16, 72, 58, 0.72), rgba(10, 22, 26, 0.88))',
+          backgroundColor: '#0b4638',
+          backgroundImage:
+            'radial-gradient(ellipse at 50% 45%, rgba(18, 92, 74, 0.34) 0%, rgba(6, 26, 22, 0.66) 100%), var(--pc-tex-billiards-felt)',
+          backgroundSize: 'cover, 320px 320px',
+          border: '1.5px solid rgba(0, 245, 255, 0.38)',
+          boxShadow:
+            '0 14px 34px rgba(0, 0, 0, 0.62), 0 0 20px rgba(0, 245, 255, 0.14), inset 0 0 24px rgba(0, 0, 0, 0.45)',
         }}
       >
         {state.tablePlay ? (

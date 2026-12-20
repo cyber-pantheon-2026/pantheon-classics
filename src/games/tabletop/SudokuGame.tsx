@@ -398,13 +398,18 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
           width: '100%',
         }}
       >
-        {/* 9x9 Luxury Gold-Bordered Sudoku Grid */}
+        {/* 9x9 Luxury Cyber-Deck Gold-Bordered Sudoku Grid */}
         <div
           className="pc-panel"
           style={{
-            padding: 10,
-            background: 'linear-gradient(160deg, rgba(20, 14, 40, 0.96), rgba(10, 8, 22, 0.98))',
-            borderColor: 'var(--pc-gold-border-strong)',
+            padding: 12,
+            backgroundColor: '#0e1328',
+            backgroundImage:
+              'linear-gradient(160deg, rgba(20, 24, 52, 0.7) 0%, rgba(9, 12, 26, 0.88) 100%), var(--pc-tex-cyber-grid)',
+            backgroundSize: 'cover, 280px 280px',
+            borderColor: 'rgba(0, 245, 255, 0.44)',
+            boxShadow:
+              '0 18px 44px rgba(0, 0, 0, 0.72), 0 0 24px rgba(0, 245, 255, 0.14), inset 0 1px 0 rgba(0, 245, 255, 0.28)',
           }}
         >
           <div
@@ -414,7 +419,11 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
               border: '2.5px solid #e2c27d',
               borderRadius: 6,
               overflow: 'hidden',
-              background: '#16112b',
+              backgroundColor: '#10152b',
+              backgroundImage:
+                'radial-gradient(ellipse at 50% 45%, rgba(20, 28, 56, 0.4) 0%, rgba(8, 11, 24, 0.72) 100%), var(--pc-tex-cyber-grid)',
+              backgroundSize: 'cover, 260px 260px',
+              boxShadow: 'inset 0 0 20px rgba(0, 0, 0, 0.55)',
             }}
           >
             {board.map((row, r) =>

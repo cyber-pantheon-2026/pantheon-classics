@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 
 const W = 780;
@@ -862,11 +863,15 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
       if (!ctx) return;
       const st = stateRef.current;
 
-      // Mahogany wood outer frame
+      // Mahogany wood outer frame with procedural/artist woodgrain texture
+      const woodTex = getSurfaceTextureSource('boardWood');
+      if (woodTex) {
+        ctx.drawImage(woodTex, 0, 0, W, H);
+      }
       const woodGrad = ctx.createLinearGradient(0, 0, W, H);
-      woodGrad.addColorStop(0, '#4a1d19');
-      woodGrad.addColorStop(0.5, '#682c23');
-      woodGrad.addColorStop(1, '#3b1512');
+      woodGrad.addColorStop(0, woodTex ? 'rgba(74, 29, 25, 0.62)' : '#4a1d19');
+      woodGrad.addColorStop(0.5, woodTex ? 'rgba(104, 44, 35, 0.52)' : '#682c23');
+      woodGrad.addColorStop(1, woodTex ? 'rgba(59, 21, 18, 0.7)' : '#3b1512');
       ctx.fillStyle = woodGrad;
       ctx.fillRect(0, 0, W, H);
 
@@ -875,13 +880,29 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
       ctx.lineWidth = 2;
       ctx.strokeRect(8, 8, W - 16, H - 16);
 
-      // Emerald felt surface
+      // Emerald felt surface with woven tournament felt texture
+      const feltW = W - RAIL * 2;
+      const feltH = H - RAIL * 2;
+      const feltTex = getSurfaceTextureSource('billiardsFelt');
+      if (feltTex) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(RAIL, RAIL, feltW, feltH);
+        ctx.clip();
+        const tileSize = 360;
+        for (let tx = RAIL; tx < W - RAIL; tx += tileSize) {
+          for (let ty = RAIL; ty < H - RAIL; ty += tileSize) {
+            ctx.drawImage(feltTex, tx, ty, tileSize, tileSize);
+          }
+        }
+        ctx.restore();
+      }
       const feltGrad = ctx.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.56);
-      feltGrad.addColorStop(0, '#126b51');
-      feltGrad.addColorStop(0.68, '#0c4d3a');
-      feltGrad.addColorStop(1, '#073326');
+      feltGrad.addColorStop(0, feltTex ? 'rgba(18, 107, 81, 0.18)' : '#126b51');
+      feltGrad.addColorStop(0.68, feltTex ? 'rgba(12, 77, 58, 0.28)' : '#0c4d3a');
+      feltGrad.addColorStop(1, feltTex ? 'rgba(5, 34, 26, 0.56)' : '#073326');
       ctx.fillStyle = feltGrad;
-      ctx.fillRect(RAIL, RAIL, W - RAIL * 2, H - RAIL * 2);
+      ctx.fillRect(RAIL, RAIL, feltW, feltH);
 
       // Inner cushion shadow
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';

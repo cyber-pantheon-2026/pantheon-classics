@@ -617,9 +617,12 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
           style={{
             padding: 12,
             width: 'min(94vw, 540px)',
-            background: 'linear-gradient(155deg, #2d1720 0%, #160c18 100%)',
+            backgroundColor: '#101528',
+            backgroundImage:
+              'linear-gradient(155deg, rgba(22, 34, 52, 0.72) 0%, rgba(12, 16, 32, 0.88) 100%), var(--pc-tex-cyber-grid)',
+            backgroundSize: 'cover, 280px 280px',
             border: '2px solid var(--pc-gold-border-strong)',
-            boxShadow: '0 20px 48px rgba(0, 0, 0, 0.75)',
+            boxShadow: '0 20px 48px rgba(0, 0, 0, 0.75), 0 0 22px rgba(0, 245, 255, 0.14)',
           }}
         >
           <div
@@ -629,7 +632,10 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
               aspectRatio: '1 / 1',
               borderRadius: 10,
               overflow: 'hidden',
-              background: '#171127',
+              backgroundColor: '#0a2e30',
+              backgroundImage:
+                'radial-gradient(circle at 50% 50%, rgba(14, 71, 66, 0.34) 0%, rgba(7, 22, 32, 0.68) 100%), var(--pc-tex-mahjong-mat)',
+              backgroundSize: 'cover, 300px 300px',
               border: '2px solid rgba(226, 194, 125, 0.65)',
               userSelect: 'none',
             }}
@@ -689,7 +695,9 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
                     left,
                     width: '40%',
                     height: '40%',
-                    background: `linear-gradient(145deg, ${theme.dark} 0%, #120b22 100%)`,
+                    backgroundColor: theme.dark,
+                    backgroundImage: `linear-gradient(145deg, ${theme.dark}cc 0%, rgba(18, 11, 34, 0.88) 100%), var(--pc-tex-cyber-grid)`,
+                    backgroundSize: 'cover, 200px 200px',
                     border: isCurrent
                       ? `3px solid ${theme.light}`
                       : `2px solid ${theme.main}aa`,

@@ -417,16 +417,19 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
         </div>
       )}
 
-      {/* Carved Mahogany & Emerald Mancala Board */}
+      {/* Carved Walnut & Kaya Mancala Board */}
       <div
         className="pc-panel"
         style={{
           width: 'min(96vw, 760px)',
           padding: '18px 16px',
           borderRadius: 28,
-          background: 'linear-gradient(160deg, #4b2520 0%, #2b1318 55%, #1a0b12 100%)',
+          backgroundColor: '#4c2b18',
+          backgroundImage:
+            'linear-gradient(160deg, rgba(92, 50, 24, 0.6) 0%, rgba(54, 26, 16, 0.72) 55%, rgba(30, 14, 12, 0.84) 100%), var(--pc-tex-board-wood)',
+          backgroundSize: 'cover, 320px 320px',
           border: '2px solid var(--pc-gold-border-strong)',
-          boxShadow: '0 22px 50px rgba(0, 0, 0, 0.76), inset 0 1px 0 rgba(250, 227, 170, 0.35)',
+          boxShadow: '0 22px 50px rgba(0, 0, 0, 0.76), inset 0 1px 0 rgba(250, 227, 170, 0.38)',
           userSelect: 'none',
         }}
       >
@@ -464,12 +467,15 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
               position: 'relative',
               minHeight: 196,
               borderRadius: 34,
-              background: 'radial-gradient(ellipse at 50% 45%, #0c3b2e 0%, #061d17 100%)',
+              backgroundColor: '#1d100a',
+              backgroundImage:
+                'radial-gradient(ellipse at 50% 45%, rgba(44, 24, 14, 0.68) 0%, rgba(16, 8, 5, 0.88) 100%), var(--pc-tex-board-wood)',
+              backgroundSize: 'cover, 240px 240px',
               border:
                 lastPit === 13
                   ? '2px solid var(--pc-gold-bright)'
                   : '1.5px solid rgba(226, 194, 125, 0.45)',
-              boxShadow: 'inset 0 6px 16px rgba(0, 0, 0, 0.78)',
+              boxShadow: 'inset 0 6px 16px rgba(0, 0, 0, 0.82)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
@@ -515,15 +521,18 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
                       position: 'relative',
                       aspectRatio: '1 / 1',
                       borderRadius: '50%',
-                      background: 'radial-gradient(circle at 50% 45%, #0f4537 0%, #072019 100%)',
+                      backgroundColor: '#1f120b',
+                      backgroundImage:
+                        'radial-gradient(circle at 50% 45%, rgba(52, 28, 16, 0.64) 0%, rgba(16, 8, 5, 0.88) 100%), var(--pc-tex-board-wood)',
+                      backgroundSize: 'cover, 200px 200px',
                       border: clickable
                         ? '2px solid rgba(250, 227, 170, 0.85)'
                         : isLast
                           ? '2px solid #38bdf8'
                           : '1.5px solid rgba(226, 194, 125, 0.34)',
                       boxShadow: clickable
-                        ? 'inset 0 5px 12px rgba(0,0,0,0.72), 0 0 14px rgba(250, 227, 170, 0.28)'
-                        : 'inset 0 5px 12px rgba(0, 0, 0, 0.72)',
+                        ? 'inset 0 5px 12px rgba(0,0,0,0.78), 0 0 14px rgba(250, 227, 170, 0.28)'
+                        : 'inset 0 5px 12px rgba(0, 0, 0, 0.78)',
                       cursor: clickable ? 'pointer' : 'default',
                       transition: 'transform 120ms ease, box-shadow 120ms ease',
                       padding: 0,
@@ -570,15 +579,18 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
                       position: 'relative',
                       aspectRatio: '1 / 1',
                       borderRadius: '50%',
-                      background: 'radial-gradient(circle at 50% 45%, #0f4537 0%, #072019 100%)',
+                      backgroundColor: '#1f120b',
+                      backgroundImage:
+                        'radial-gradient(circle at 50% 45%, rgba(52, 28, 16, 0.64) 0%, rgba(16, 8, 5, 0.88) 100%), var(--pc-tex-board-wood)',
+                      backgroundSize: 'cover, 200px 200px',
                       border: clickable
                         ? '2px solid rgba(250, 227, 170, 0.85)'
                         : isLast
                           ? '2px solid #38bdf8'
                           : '1.5px solid rgba(226, 194, 125, 0.34)',
                       boxShadow: clickable
-                        ? 'inset 0 5px 12px rgba(0,0,0,0.72), 0 0 14px rgba(250, 227, 170, 0.28)'
-                        : 'inset 0 5px 12px rgba(0, 0, 0, 0.72)',
+                        ? 'inset 0 5px 12px rgba(0,0,0,0.78), 0 0 14px rgba(250, 227, 170, 0.28)'
+                        : 'inset 0 5px 12px rgba(0, 0, 0, 0.78)',
                       cursor: clickable ? 'pointer' : 'default',
                       transition: 'transform 120ms ease, box-shadow 120ms ease',
                       padding: 0,
@@ -615,12 +627,15 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
               position: 'relative',
               minHeight: 196,
               borderRadius: 34,
-              background: 'radial-gradient(ellipse at 50% 45%, #0c3b2e 0%, #061d17 100%)',
+              backgroundColor: '#1d100a',
+              backgroundImage:
+                'radial-gradient(ellipse at 50% 45%, rgba(44, 24, 14, 0.68) 0%, rgba(16, 8, 5, 0.88) 100%), var(--pc-tex-board-wood)',
+              backgroundSize: 'cover, 240px 240px',
               border:
                 lastPit === 6
                   ? '2px solid var(--pc-gold-bright)'
                   : '1.5px solid rgba(226, 194, 125, 0.45)',
-              boxShadow: 'inset 0 6px 16px rgba(0, 0, 0, 0.78)',
+              boxShadow: 'inset 0 6px 16px rgba(0, 0, 0, 0.82)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',

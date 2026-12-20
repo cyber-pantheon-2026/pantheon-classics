@@ -480,16 +480,18 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
           })}
         </div>
 
-        {/* Slotted Mahogany-Gold Board */}
+        {/* Slotted Cyber-Metallic Board */}
         <div
           className="pc-panel"
           style={{
             padding: 14,
-            background:
-              'linear-gradient(160deg, #4b2522 0%, #2a1317 55%, #1c0c12 100%)',
-            border: '2px solid var(--pc-gold-border-strong)',
+            backgroundColor: '#121831',
+            backgroundImage:
+              'linear-gradient(160deg, rgba(24, 36, 74, 0.68) 0%, rgba(12, 18, 42, 0.78) 55%, rgba(8, 12, 28, 0.88) 100%), var(--pc-tex-cyber-grid)',
+            backgroundSize: 'cover, 280px 280px',
+            border: '2px solid rgba(0, 245, 255, 0.48)',
             boxShadow:
-              '0 22px 48px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(250, 227, 170, 0.35)',
+              '0 22px 48px rgba(0, 0, 0, 0.75), 0 0 26px rgba(0, 245, 255, 0.16), inset 0 1px 0 rgba(0, 245, 255, 0.42), inset 0 -2px 14px rgba(255, 42, 157, 0.16)',
           }}
         >
           <div

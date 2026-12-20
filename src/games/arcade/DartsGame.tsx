@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, PartySeat } from '../../types/classics';
 
 const SIZE = 460;
@@ -440,10 +441,21 @@ export const DartsGame: React.FC<GameComponentProps> = ({
       if (!ctx) return;
       const st = stateRef.current;
 
-      // Obsidian salon backdrop
-      const bg = ctx.createRadialGradient(CX, CY, 40, CX, CY, SIZE * 0.6);
-      bg.addColorStop(0, '#18112d');
-      bg.addColorStop(1, '#090613');
+      // Parlor cabinet woodgrain + cyber-grid backdrop behind the dartboard
+      const cabinetTex = getSurfaceTextureSource('boardWood');
+      if (cabinetTex) {
+        ctx.drawImage(cabinetTex, 0, 0, SIZE, SIZE);
+      }
+      const gridTex = getSurfaceTextureSource('cyberGrid');
+      if (gridTex) {
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.drawImage(gridTex, 0, 0, SIZE, SIZE);
+        ctx.restore();
+      }
+      const bg = ctx.createRadialGradient(CX, CY, 40, CX, CY, SIZE * 0.65);
+      bg.addColorStop(0, cabinetTex ? 'rgba(34, 20, 44, 0.56)' : '#18112d');
+      bg.addColorStop(1, cabinetTex ? 'rgba(11, 7, 18, 0.84)' : '#090613');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, SIZE, SIZE);
 

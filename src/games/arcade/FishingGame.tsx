@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 
 const W = 680;
@@ -642,11 +643,20 @@ export const FishingGame: React.FC<GameComponentProps> = ({
       if (!ctx) return;
       const st = stateRef.current;
 
-      // Astral Starlight Pond water gradient
+      // Astral Starlight Pond water caustics texture with gentle scrolling wave drift
+      const waterTex = getSurfaceTextureSource('fishingWater');
+      if (waterTex) {
+        const scrollX = (st.clock * 14) % W;
+        const driftY = Math.sin(st.clock * 0.45) * 12;
+        ctx.save();
+        ctx.drawImage(waterTex, -scrollX, driftY - 12, W, H + 24);
+        ctx.drawImage(waterTex, W - scrollX, driftY - 12, W, H + 24);
+        ctx.restore();
+      }
       const waterGrad = ctx.createRadialGradient(W * 0.44, H * 0.46, 30, W * 0.44, H * 0.46, W * 0.65);
-      waterGrad.addColorStop(0, '#0f2b4c');
-      waterGrad.addColorStop(0.55, '#091834');
-      waterGrad.addColorStop(1, '#050b1c');
+      waterGrad.addColorStop(0, waterTex ? 'rgba(15, 43, 76, 0.24)' : '#0f2b4c');
+      waterGrad.addColorStop(0.55, waterTex ? 'rgba(9, 24, 52, 0.36)' : '#091834');
+      waterGrad.addColorStop(1, waterTex ? 'rgba(5, 11, 28, 0.64)' : '#050b1c');
       ctx.fillStyle = waterGrad;
       ctx.fillRect(0, 0, W, H);
 
@@ -696,8 +706,20 @@ export const FishingGame: React.FC<GameComponentProps> = ({
       }
 
       // Wooden dock corner + glowing lantern bottom-left
-      ctx.fillStyle = '#3a1d17';
-      ctx.fillRect(0, H - 56, 148, 56);
+      const dockWoodTex = getSurfaceTextureSource('boardWood');
+      if (dockWoodTex) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, H - 56, 148, 56);
+        ctx.clip();
+        ctx.drawImage(dockWoodTex, 0, H - 56, 160, 80);
+        ctx.fillStyle = 'rgba(42, 20, 14, 0.56)';
+        ctx.fillRect(0, H - 56, 148, 56);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#3a1d17';
+        ctx.fillRect(0, H - 56, 148, 56);
+      }
       ctx.strokeStyle = 'rgba(226, 194, 125, 0.45)';
       ctx.lineWidth = 2;
       ctx.strokeRect(0, H - 56, 148, 56);

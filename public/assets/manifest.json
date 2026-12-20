@@ -1,6 +1,7 @@
 {
   "parlorLobbyBg": "./assets/parlor_lobby_bg.webp",
-  "feltTableTexture": "./assets/felt_table_texture.webp",
+  "cyberCafeBg": "./assets/cyber_cafe_bg.webp",
+  "feltTableTexture": "./assets/tex_billiards_felt.webp",
   "cardBackParlor": "./assets/card_back_parlor.webp",
   "avatars": {
     "gemini": "./assets/avatar_gemini.webp",
@@ -9,5 +10,36 @@
     "grok": "./assets/avatar_grok.webp",
     "deepseek": "./assets/avatar_deepseek.webp",
     "kimi": "./assets/avatar_kimi.webp"
+  },
+  "mascots": {
+    "gemini": {
+      "idle": "./assets/mascot_gemini_idle.webp",
+      "talk": "./assets/mascot_gemini_talk.webp"
+    },
+    "chatgpt": {
+      "idle": "./assets/mascot_chatgpt_idle.webp",
+      "talk": "./assets/mascot_chatgpt_talk.webp"
+    },
+    "claude": {
+      "idle": "./assets/mascot_claude_idle.webp",
+      "talk": "./assets/mascot_claude_talk.webp"
+    },
+    "grok": {
+      "idle": "./assets/mascot_grok_idle.webp",
+      "talk": "./assets/mascot_grok_talk.webp"
+    },
+    "deepseek": {
+      "idle": "./assets/mascot_deepseek_idle.webp",
+      "talk": "./assets/mascot_deepseek_talk.webp"
+    }
+  },
+  "textures": {
+    "cafeTable": "./assets/tex_cafe_table.webp",
+    "boardWood": "./assets/tex_board_wood.webp",
+    "billiardsFelt": "./assets/tex_billiards_felt.webp",
+    "mahjongMat": "./assets/tex_mahjong_mat.webp",
+    "bowlingLane": "./assets/tex_bowling_lane.webp",
+    "airhockeyRink": "./assets/tex_airhockey_rink.webp",
+    "fishingWater": "./assets/tex_fishing_water.webp"
   }
 }
