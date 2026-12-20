@@ -1,0 +1,13 @@
+{
+  "parlorLobbyBg": "./assets/parlor_lobby_bg.webp",
+  "feltTableTexture": "./assets/felt_table_texture.webp",
+  "cardBackParlor": "./assets/card_back_parlor.webp",
+  "avatars": {
+    "gemini": "./assets/avatar_gemini.webp",
+    "chatgpt": "./assets/avatar_chatgpt.webp",
+    "claude": "./assets/avatar_claude.webp",
+    "grok": "./assets/avatar_grok.webp",
+    "deepseek": "./assets/avatar_deepseek.webp",
+    "kimi": "./assets/avatar_kimi.webp"
+  }
+}

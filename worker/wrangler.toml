@@ -1,0 +1,12 @@
+name = "pantheon-classics-room"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[durable_objects]
+bindings = [
+  { name = "PARLOR_ROOM", class_name = "ParlorRoomDurableObject" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ParlorRoomDurableObject"]

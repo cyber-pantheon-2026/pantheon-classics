@@ -1,0 +1,71 @@
+{
+  "note": "Pantheon Classics Studio BGM Pack (Google Flow Music / Lyria 3.5, 100% Instrumental, 128kbps MP3, 44.1kHz stereo, -16 LUFS normalized, seamless loop edges). Covers Starlight Parlor Lounge, Strategy Board/Puzzle Chamber, and Retro Electro-Swing Arcade.",
+  "pack": "pantheon_classics_bgm",
+  "game": "Pantheon Classics (24-in-1 Starlight Parlor)",
+  "generator": "Google Flow Music (Lyria 3.5, Instrumental: ON)",
+  "format": "mp3 128kbps 44.1kHz stereo (-16 LUFS)",
+  "total_tracks": 3,
+  "total_size_mb": 4.18,
+  "tracks": {
+    "lounge": "parlor_lounge.mp3",
+    "lobby": "parlor_lounge.mp3",
+    "menu": "parlor_lounge.mp3",
+    "title": "parlor_lounge.mp3",
+    "parlor_lounge": "parlor_lounge.mp3",
+    "bgm_lounge": "parlor_lounge.mp3",
+    "strategy": "parlor_strategy.mp3",
+    "board": "parlor_strategy.mp3",
+    "puzzle": "parlor_strategy.mp3",
+    "table": "parlor_strategy.mp3",
+    "chess": "parlor_strategy.mp3",
+    "mahjong": "parlor_strategy.mp3",
+    "hanafuda": "parlor_strategy.mp3",
+    "parlor_strategy": "parlor_strategy.mp3",
+    "bgm_strategy": "parlor_strategy.mp3",
+    "arcade": "parlor_arcade.mp3",
+    "action": "parlor_arcade.mp3",
+    "sports": "parlor_arcade.mp3",
+    "party": "parlor_arcade.mp3",
+    "cards": "parlor_arcade.mp3",
+    "parlor_arcade": "parlor_arcade.mp3",
+    "bgm_arcade": "parlor_arcade.mp3"
+  },
+  "metadata": {
+    "parlor_lounge.mp3": {
+      "id": "PC_01",
+      "title": "PC_01_Starlight_Parlor_Jazz_Lounge",
+      "bpm": 108,
+      "key": "F major",
+      "duration_sec": 88.82,
+      "size_kb": 1388.2,
+      "style_tag": "Warm acoustic starlight jazz lounge piano",
+      "flow_music_url": "https://www.flowmusic.app/song/a0e8ee69-0d5f-4ef2-9936-85269a7dc7ba",
+      "instrumental": true,
+      "loop": true
+    },
+    "parlor_strategy.mp3": {
+      "id": "PC_02",
+      "title": "PC_02_Velvet_Chamber_Strategy",
+      "bpm": 112,
+      "key": "C minor",
+      "duration_sec": 91.59,
+      "size_kb": 1431.5,
+      "style_tag": "Elegant chamber quartet, harpsichord & Rhodes",
+      "flow_music_url": "https://www.flowmusic.app/song/4806726c-fdc0-4baa-9fb7-69a0ce91a8a6",
+      "instrumental": true,
+      "loop": true
+    },
+    "parlor_arcade.mp3": {
+      "id": "PC_03",
+      "title": "PC_03_Gilded_Electro_Swing_Arcade",
+      "bpm": 134,
+      "key": "G minor",
+      "duration_sec": 93.7,
+      "size_kb": 1464.5,
+      "style_tag": "Playful retro electro-swing jazz-pop",
+      "flow_music_url": "https://www.flowmusic.app/song/74913313-f858-4cdb-9bde-f61d38836b61",
+      "instrumental": true,
+      "loop": true
+    }
+  }
+}
