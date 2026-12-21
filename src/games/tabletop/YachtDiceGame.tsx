@@ -520,7 +520,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))',
           gap: 14,
           alignItems: 'start',
         }}

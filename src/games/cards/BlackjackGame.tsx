@@ -624,6 +624,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
 
       {/* Player Seats Grid */}
       <div
+        className="pc-grid-2-mobile-1"
         style={{
           width: '100%',
           maxWidth: 960,

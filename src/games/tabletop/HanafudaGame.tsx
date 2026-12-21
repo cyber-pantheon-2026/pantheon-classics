@@ -805,7 +805,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
 
       {/* Center Field + Draw Deck */}
       <div
-        className="pc-panel"
+        className="pc-panel pc-hanafuda-field"
         style={{
           padding: '16px 18px',
           backgroundColor: '#0b3838',

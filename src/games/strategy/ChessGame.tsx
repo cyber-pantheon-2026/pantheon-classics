@@ -470,7 +470,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
         className="pc-panel"
         style={{
           padding: 14,
-          width: 'min(94vw, 540px)',
+          width: 'min(100%, 540px)',
           backgroundColor: '#2a1614',
           backgroundImage:
             'linear-gradient(155deg, rgba(58, 30, 22, 0.72) 0%, rgba(27, 14, 18, 0.86) 100%), var(--pc-tex-board-wood)',
@@ -629,7 +629,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
       <div
         className="pc-panel"
         style={{
-          width: 'min(94vw, 540px)',
+          width: 'min(100%, 540px)',
           padding: '8px 12px',
           display: 'flex',
           alignItems: 'center',

@@ -970,6 +970,7 @@ export const FishingGame: React.FC<GameComponentProps> = ({
       </div>
 
       <div
+        className="pc-seats-grid-4"
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${Math.min(activeSeats.length, 4)}, minmax(0, 1fr))`,
@@ -1024,6 +1025,9 @@ export const FishingGame: React.FC<GameComponentProps> = ({
             maxWidth: '100%',
             height: 'auto',
             display: 'block',
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
             cursor: !activeSeat.isAi && uiSnap.phase !== 'gameover' ? 'pointer' : 'default',
           }}
         />
@@ -1050,7 +1054,7 @@ export const FishingGame: React.FC<GameComponentProps> = ({
           onPointerUp={handlePressEnd}
           onPointerLeave={handlePressEnd}
           onPointerCancel={handlePressEnd}
-          style={{ flex: 1, minWidth: 230 }}
+          style={{ flex: 1, minWidth: 200, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
         >
           {primaryActionLabel}
         </button>

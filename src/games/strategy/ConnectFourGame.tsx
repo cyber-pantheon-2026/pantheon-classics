@@ -431,7 +431,7 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
       {/* Hover Preview Strip + 7x6 Mahogany-Gold Frame */}
       <div
         style={{
-          width: 'min(94vw, 540px)',
+          width: 'min(100%, 540px)',
           display: 'flex',
           flexDirection: 'column',
           gap: 6,

@@ -413,6 +413,7 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
           }}
         >
           <div
+            className="pc-sudoku-grid"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(9, minmax(34px, 46px))',
@@ -514,7 +515,7 @@ export const SudokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
         </div>
 
         {/* Right Control Pad */}
-        <div className="pc-panel" style={{ width: 256, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="pc-panel pc-sudoku-pad" style={{ width: 256, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
               const remaining = Math.max(0, 9 - digitCounts[n]);

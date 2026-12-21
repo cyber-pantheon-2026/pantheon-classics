@@ -650,6 +650,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
 
       {/* Opponents Row */}
       <div
+        className="pc-seats-grid-3"
         style={{
           width: '100%',
           maxWidth: 940,
@@ -744,9 +745,8 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
             ) : (
               <div
                 key={`slot-${i}`}
+                className="pc-card-slot-md"
                 style={{
-                  width: 68,
-                  height: 96,
                   borderRadius: 9,
                   border: '1.5px dashed rgba(226, 194, 125, 0.35)',
                   background: 'rgba(6, 18, 20, 0.45)',

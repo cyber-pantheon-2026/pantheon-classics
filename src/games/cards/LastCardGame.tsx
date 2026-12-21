@@ -425,6 +425,7 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
 
       {/* Opponents Strip */}
       <div
+        className="pc-seats-grid-3"
         style={{
           width: '100%',
           maxWidth: 880,
@@ -465,7 +466,7 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
                     : `${handLen} ${pick({ 'zh-TW': '張', en: 'cards', ja: '枚' })}`
                 }
               />
-              <div style={{ display: 'flex', justifyContent: 'center', minHeight: 42 }}>
+              <div style={{ display: 'flex', justifyContent: 'center', minHeight: 42, maxWidth: '100%', overflow: 'hidden' }}>
                 {Array.from({ length: Math.min(handLen, 7) }).map((_, ci) => (
                   <div key={ci} style={{ marginLeft: ci === 0 ? 0 : -24 }}>
                     <PlayingCard faceDown size="xs" />

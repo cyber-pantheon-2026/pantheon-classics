@@ -616,7 +616,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
           className="pc-panel"
           style={{
             padding: 12,
-            width: 'min(94vw, 540px)',
+            width: 'min(100%, 540px)',
             backgroundColor: '#101528',
             backgroundImage:
               'linear-gradient(155deg, rgba(22, 34, 52, 0.72) 0%, rgba(12, 16, 32, 0.88) 100%), var(--pc-tex-cyber-grid)',
@@ -817,7 +817,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
         <div
           className="pc-panel"
           style={{
-            width: 'min(94vw, 290px)',
+            width: 'min(100%, 290px)',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,

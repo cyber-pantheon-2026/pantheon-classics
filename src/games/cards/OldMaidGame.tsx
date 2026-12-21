@@ -509,6 +509,7 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
 
       {/* Seats Ring */}
       <div
+        className="pc-seats-grid-4"
         style={{
           width: '100%',
           maxWidth: 920,

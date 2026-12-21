@@ -67,8 +67,23 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
     const scene = new THREE.Scene();
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
-    camera.position.set(0, 1.98, 6.25);
-    camera.lookAt(0, 0.36, 0);
+    const applyCameraFraming = (w: number, h: number) => {
+      const aspect = w / Math.max(1, h);
+      camera.aspect = aspect;
+      if (aspect < 0.85) {
+        // Portrait phone framing: pull back & slightly higher so centered model + neighbors fit cleanly
+        camera.fov = 44;
+        camera.position.set(0, 2.25, 8.2);
+        camera.lookAt(0, 0.25, 0);
+      } else {
+        // Desktop / landscape framing
+        camera.fov = 36;
+        camera.position.set(0, 1.98, 6.25);
+        camera.lookAt(0, 0.36, 0);
+      }
+      camera.updateProjectionMatrix();
+    };
+    applyCameraFraming(width, height);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -253,10 +268,14 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
       holoAccentMat: holoInnerMat,
     };
 
-    // === Raycasting & Mouse/Wheel Controls ===
+    // === Raycasting & Mouse/Wheel/Touch Controls ===
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let wheelCooldown = 0;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchActive = false;
+    let lastSwipeAt = 0;
 
     const pickItemIndex = (clientX: number, clientY: number): number => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -288,6 +307,8 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
     };
 
     const handleClick = (e: MouseEvent) => {
+      // Ignore synthetic click fired immediately after a horizontal touch swipe
+      if (performance.now() - lastSwipeAt < 350) return;
       const idx = pickItemIndex(e.clientX, e.clientY);
       if (idx < 0) return;
       if (idx === activeIndexRef.current) {
@@ -295,6 +316,31 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
         if (g) onLaunchRef.current(g.id);
       } else {
         onSelectRef.current(idx);
+      }
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        touchActive = false;
+        return;
+      }
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchActive = true;
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (!touchActive || e.changedTouches.length === 0) return;
+      touchActive = false;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+        lastSwipeAt = performance.now();
+        const len = gamesRef.current.length;
+        if (len <= 1) return;
+        const dir = dx < 0 ? 1 : -1;
+        const next = (activeIndexRef.current + dir + len) % len;
+        onSelectRef.current(next);
       }
     };
 
@@ -313,14 +359,15 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
 
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('click', handleClick);
+    renderer.domElement.addEventListener('touchstart', handleTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchend', handleTouchEnd, { passive: true });
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: true });
 
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      applyCameraFraming(w, h);
       renderer.setSize(w, h);
     });
     resizeObserver.observe(container);
@@ -405,6 +452,8 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('click', handleClick);
+      renderer.domElement.removeEventListener('touchstart', handleTouchStart);
+      renderer.domElement.removeEventListener('touchend', handleTouchEnd);
       renderer.domElement.removeEventListener('wheel', handleWheel);
       gsap.killTweensOf(rowGroup.position);
       tableTex?.dispose();

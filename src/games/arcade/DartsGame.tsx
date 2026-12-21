@@ -682,6 +682,7 @@ export const DartsGame: React.FC<GameComponentProps> = ({
 
       {/* Player Score Strip */}
       <div
+        className="pc-seats-grid-4"
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${Math.min(activeSeats.length, 4)}, minmax(0, 1fr))`,
@@ -734,6 +735,7 @@ export const DartsGame: React.FC<GameComponentProps> = ({
             maxWidth: '100%',
             height: 'auto',
             display: 'block',
+            touchAction: 'none',
             cursor: 'crosshair',
           }}
         />

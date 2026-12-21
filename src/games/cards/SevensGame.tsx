@@ -330,6 +330,7 @@ export const SevensGame: React.FC<GameComponentProps> = ({
 
       {/* 4 Seats Scoreboard Strip */}
       <div
+        className="pc-seats-grid-4"
         style={{
           width: '100%',
           maxWidth: 960,

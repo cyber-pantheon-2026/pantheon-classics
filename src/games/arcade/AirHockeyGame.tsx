@@ -798,7 +798,7 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          style={{ width: '100%', maxWidth: '100%', height: 'auto', display: 'block', cursor: 'none' }}
+          style={{ width: '100%', maxWidth: '100%', height: 'auto', display: 'block', cursor: 'none', touchAction: 'none' }}
         />
       </div>
 

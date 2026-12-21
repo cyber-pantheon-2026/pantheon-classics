@@ -81,25 +81,27 @@ export const GameShell: React.FC<GameShellProps> = ({
           <button
             type="button"
             className={`pc-btn pc-btn--sm ${showRules ? 'pc-btn--active' : ''}`}
+            aria-label={pick({ 'zh-TW': '規則', en: 'Rules', ja: 'ルール' })}
             onClick={() => {
               parlorAudio.playUiClick();
               setShowRules((v) => !v);
             }}
           >
             <HelpCircle size={15} />
-            <span>{pick({ 'zh-TW': '規則', en: 'Rules', ja: 'ルール' })}</span>
+            <span className="pc-topbar-btn-label">{pick({ 'zh-TW': '規則', en: 'Rules', ja: 'ルール' })}</span>
           </button>
 
           <button
             type="button"
             className="pc-btn pc-btn--sm"
+            aria-label={pick({ 'zh-TW': '重開', en: 'Restart', ja: 'やり直す' })}
             onClick={() => {
               parlorAudio.playUiClick();
               onRestart();
             }}
           >
             <RotateCcw size={15} />
-            <span>{pick({ 'zh-TW': '重開', en: 'Restart', ja: 'やり直す' })}</span>
+            <span className="pc-topbar-btn-label">{pick({ 'zh-TW': '重開', en: 'Restart', ja: 'やり直す' })}</span>
           </button>
 
           <button

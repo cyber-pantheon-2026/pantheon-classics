@@ -420,7 +420,7 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
         className="pc-panel"
         style={{
           padding: 14,
-          width: 'min(94vw, 520px)',
+          width: 'min(100%, 520px)',
           backgroundColor: '#2d181e',
           backgroundImage:
             'linear-gradient(155deg, rgba(64, 34, 24, 0.72) 0%, rgba(28, 14, 18, 0.86) 100%), var(--pc-tex-board-wood)',

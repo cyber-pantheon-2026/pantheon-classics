@@ -1062,6 +1062,7 @@ export const BowlingGame: React.FC<GameComponentProps> = ({
             maxWidth: '100%',
             height: 'auto',
             display: 'block',
+            touchAction: 'none',
             cursor: canInteract ? 'pointer' : 'default',
           }}
         />

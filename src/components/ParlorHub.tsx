@@ -221,6 +221,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
             <button
               type="button"
               className={`pc-cyber-nav-btn ${charPickerOpen ? 'pc-cyber-nav-btn--active' : ''}`}
+              aria-label={pick(p1Def.name)}
               onClick={() => {
                 parlorAudio.unlock();
                 parlorAudio.playUiClick();
@@ -229,7 +230,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
               }}
             >
               <AvatarBadge avatarId={p1Avatar} size="sm" />
-              <span>{pick(p1Def.name)}</span>
+              <span className="pc-nav-label">{pick(p1Def.name)}</span>
             </button>
 
             {charPickerOpen && (
@@ -265,6 +266,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
           <button
             type="button"
             className={`pc-cyber-nav-btn ${isCloudConnected() ? 'pc-cyber-nav-btn--active' : ''}`}
+            aria-label={pick({ 'zh-TW': '雲端存檔', en: 'Cloud Save', ja: 'クラウド' })}
             onClick={() => {
               parlorAudio.unlock();
               parlorAudio.playUiClick();
@@ -274,7 +276,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
             }}
           >
             <Cloud size={14} />
-            <span>{pick({ 'zh-TW': '雲端存檔', en: 'Cloud Save', ja: 'クラウド' })}</span>
+            <span className="pc-nav-label">{pick({ 'zh-TW': '雲端存檔', en: 'Cloud Save', ja: 'クラウド' })}</span>
           </button>
 
           {/* Account / Settings Popover (Audio + 3-Language i18n) */}
@@ -282,6 +284,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
             <button
               type="button"
               className={`pc-cyber-nav-btn ${settingsOpen ? 'pc-cyber-nav-btn--active' : ''}`}
+              aria-label={pick({ 'zh-TW': '設定', en: 'Settings', ja: '設定' })}
               onClick={() => {
                 parlorAudio.unlock();
                 parlorAudio.playUiClick();
@@ -290,7 +293,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
               }}
             >
               <Settings size={14} />
-              <span>{pick({ 'zh-TW': '設定', en: 'Settings', ja: '設定' })}</span>
+              <span className="pc-nav-label">{pick({ 'zh-TW': '設定', en: 'Settings', ja: '設定' })}</span>
             </button>
 
             {settingsOpen && (
@@ -357,6 +360,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
             type="button"
             className="pc-cyber-nav-btn pc-cyber-nav-btn--disabled"
             disabled
+            aria-label={pick({ 'zh-TW': '多人連線 (即將推出)', en: 'Multiplayer (Soon)', ja: 'マルチプレイ (近日公開)' })}
             title={pick({
               'zh-TW': 'Cloudflare Workers + Durable Objects 4 人即時連線房即將開放！',
               en: 'Cloudflare Workers + Durable Objects 4P Online Rooms coming soon!',
@@ -364,7 +368,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
             })}
           >
             <Lock size={13} />
-            <span>
+            <span className="pc-nav-label">
               {pick({
                 'zh-TW': '多人連線',
                 en: 'Multiplayer',

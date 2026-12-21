@@ -468,6 +468,7 @@ export const MemoryMatchGame: React.FC<GameComponentProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, width: '100%' }}>
       {/* Player Scores Strip */}
       <div
+        className="pc-seats-grid-4"
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${Math.min(activeSeats.length, 4)}, minmax(0, 1fr))`,
@@ -538,6 +539,7 @@ export const MemoryMatchGame: React.FC<GameComponentProps> = ({
         }}
       >
         <div
+          className="pc-memory-grid"
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',

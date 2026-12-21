@@ -419,9 +419,9 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
 
       {/* Carved Walnut & Kaya Mancala Board */}
       <div
-        className="pc-panel"
+        className="pc-panel pc-mancala-board"
         style={{
-          width: 'min(96vw, 760px)',
+          width: 'min(100%, 760px)',
           padding: '18px 16px',
           borderRadius: 28,
           backgroundColor: '#4c2b18',
@@ -454,6 +454,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
 
         {/* Main 3-Column Board Layout: Left Store | 2x6 Pits | Right Store */}
         <div
+          className="pc-mancala-grid"
           style={{
             display: 'grid',
             gridTemplateColumns: 'minmax(64px, 0.95fr) 6fr minmax(64px, 0.95fr)',
@@ -463,6 +464,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
         >
           {/* Left Store: Seat 1 (index 13) */}
           <div
+            className="pc-mancala-store"
             style={{
               position: 'relative',
               minHeight: 196,
@@ -505,7 +507,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
           {/* Center 2x6 Pits */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, justifyContent: 'center' }}>
             {/* Top Row (Seat 1: 12 -> 7) */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
+            <div className="pc-mancala-pits" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
               {topPits.map((idx) => {
                 const count = pits[idx];
                 const clickable = !gameOver && turn === 1 && !seat1.isAi && count > 0;
@@ -563,7 +565,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
             </div>
 
             {/* Bottom Row (Seat 0: 0 -> 5) */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
+            <div className="pc-mancala-pits" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
               {bottomPits.map((idx) => {
                 const count = pits[idx];
                 const clickable = !gameOver && turn === 0 && !seat0.isAi && count > 0;
@@ -623,6 +625,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
 
           {/* Right Store: Seat 0 (index 6) */}
           <div
+            className="pc-mancala-store"
             style={{
               position: 'relative',
               minHeight: 196,

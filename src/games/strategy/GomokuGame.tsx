@@ -479,7 +479,7 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
           border: '2px solid var(--pc-gold-border-strong)',
           boxShadow:
             '0 18px 46px rgba(0, 0, 0, 0.72), 0 0 22px rgba(0, 245, 255, 0.14), inset 0 0 24px rgba(250, 227, 170, 0.14)',
-          width: 'min(94vw, 580px)',
+          width: 'min(100%, 580px)',
         }}
       >
         <div

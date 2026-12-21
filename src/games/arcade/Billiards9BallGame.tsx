@@ -1194,6 +1194,7 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
             maxWidth: '100%',
             height: 'auto',
             display: 'block',
+            touchAction: 'none',
             cursor: uiSnap.phase === 'ball_in_hand' ? 'crosshair' : 'grab',
           }}
         />
