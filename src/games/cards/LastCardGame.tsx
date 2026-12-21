@@ -8,6 +8,7 @@ import {
 } from '../../components/PlayingCard';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useHostAuthoritativeSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 import { createStandardDeck, shuffleDeck, STANDARD_SUITS, SUIT_ORDER } from './deckUtils';
 
@@ -173,6 +174,32 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
   const [state, setState] = useState<LastCardState>(() => createInitialState(seatCount));
   const [pendingWildCard, setPendingWildCard] = useState<PlayingCardModel | null>(null);
   const completedRef = useRef(false);
+  const applyPlayRef = useRef<(seatIdx: number, card: PlayingCardModel, chosenSuit?: StdSuit) => void>(() => {});
+  const applyDrawRef = useRef<(seatIdx: number) => void>(() => {});
+  const handsRef = useRef(state.hands);
+  handsRef.current = state.hands;
+
+  const sync = useHostAuthoritativeSync<LastCardState>({
+    gameId: 'last_card',
+    state,
+    setState,
+    onHostAction: (payload, env) => {
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx < 0) return;
+      if (payload.kind === 'play' && typeof payload.cardId === 'string') {
+        const card = (handsRef.current[seatIdx] ?? []).find((c) => c.id === payload.cardId);
+        if (card) {
+          applyPlayRef.current(
+            seatIdx,
+            card,
+            typeof payload.chosenSuit === 'string' ? (payload.chosenSuit as StdSuit) : undefined,
+          );
+        }
+      } else if (payload.kind === 'draw') {
+        applyDrawRef.current(seatIdx);
+      }
+    },
+  });
 
   // Report completion once
   useEffect(() => {
@@ -181,7 +208,11 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
 
     const winnerIdx = state.winnerSeat;
     const winner = activeSeats[winnerIdx];
-    const humanWon = humanCount === 1 ? winnerIdx === 0 : !winner.isAi;
+    const humanWon = sync.isOnline
+      ? winnerIdx === sync.mySeatIndex
+      : humanCount === 1
+        ? winnerIdx === 0
+        : !winner.isAi;
 
     if (humanWon) parlorAudio.playWin();
     else parlorAudio.playLose();
@@ -344,11 +375,11 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
     [activeSeats, seatCount],
   );
 
-  // AI turn automation
+  // AI turn automation (Host-only when online)
   useEffect(() => {
     if (state.finished) return;
     const seat = activeSeats[state.currentSeat];
-    if (!seat || !seat.isAi) return;
+    if (!seat || !sync.shouldRunAi(seat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const hand = state.hands[state.currentSeat];
@@ -364,18 +395,41 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
     }, 640);
 
     return () => window.clearTimeout(timer);
-  }, [state.finished, state.currentSeat, state.hands, state.discard, state.activeSuit, state.direction, activeSeats, seatCount, applyPlay, applyDraw]);
+  }, [state.finished, state.currentSeat, state.hands, state.discard, state.activeSuit, state.direction, activeSeats, seatCount, applyPlay, applyDraw, sync]);
+  applyPlayRef.current = applyPlay;
+  applyDrawRef.current = applyDraw;
 
   const viewingSeat = useMemo(() => {
+    if (sync.isOnline) return Math.min(sync.mySeatIndex, activeSeats.length - 1);
     if (!activeSeats[state.currentSeat]?.isAi) return state.currentSeat;
     const firstHuman = activeSeats.findIndex((s) => !s.isAi);
     return firstHuman >= 0 ? firstHuman : 0;
-  }, [activeSeats, state.currentSeat]);
+  }, [activeSeats, state.currentSeat, sync.isOnline, sync.mySeatIndex]);
 
   const isHumanTurn =
     !state.finished &&
-    !activeSeats[state.currentSeat]?.isAi &&
+    sync.canControlSeat(state.currentSeat, activeSeats[state.currentSeat]?.isAi ?? true) &&
     state.currentSeat === viewingSeat;
+
+  const dispatchPlay = (card: PlayingCardModel, suit?: StdSuit) => {
+    setPendingWildCard(null);
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardSlide();
+      sync.sendGameAction({ kind: 'play', cardId: card.id, chosenSuit: suit, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    applyPlay(viewingSeat, card, suit);
+  };
+
+  const dispatchDraw = () => {
+    if (!isHumanTurn) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardFlip();
+      sync.sendGameAction({ kind: 'draw', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    applyDraw(viewingSeat);
+  };
 
   const topDiscard = state.discard[state.discard.length - 1];
   const currentHand = state.hands[viewingSeat] ?? [];
@@ -393,7 +447,7 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
       setPendingWildCard(card);
       return;
     }
-    applyPlay(viewingSeat, card, state.activeSuit);
+    dispatchPlay(card, state.activeSuit);
   };
 
   const isRedSuit = state.activeSuit === 'hearts' || state.activeSuit === 'diamonds';
@@ -505,7 +559,7 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
               size="lg"
               playable={isHumanTurn && !hasPlayable && !pendingWildCard}
               disabled={!isHumanTurn || Boolean(pendingWildCard)}
-              onClick={() => applyDraw(viewingSeat)}
+              onClick={dispatchDraw}
             />
             <span className="pc-tabular" style={{ fontSize: '0.76rem', color: '#fae3aa', fontWeight: 700 }}>
               {pick({ 'zh-TW': '抽牌堆', en: 'Deck', ja: '山札' })} ({state.deck.length})
@@ -575,7 +629,7 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
                   key={suit}
                   type="button"
                   className="pc-btn pc-btn--gold"
-                  onClick={() => applyPlay(viewingSeat, pendingWildCard, suit)}
+                  onClick={() => dispatchPlay(pendingWildCard, suit)}
                 >
                   {pick(SUIT_LABEL[suit])}
                 </button>
@@ -630,7 +684,7 @@ export const LastCardGame: React.FC<GameComponentProps> = ({
             type="button"
             className={`pc-btn ${isHumanTurn && !hasPlayable ? 'pc-btn--gold' : ''}`}
             disabled={!isHumanTurn || Boolean(pendingWildCard)}
-            onClick={() => applyDraw(viewingSeat)}
+            onClick={dispatchDraw}
           >
             🃏 {pick({ 'zh-TW': '抽一張牌 (Draw)', en: 'Draw 1 Card', ja: '山札から1枚引く' })}
           </button>

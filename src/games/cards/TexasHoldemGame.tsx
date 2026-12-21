@@ -3,6 +3,7 @@ import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayingCard, type PlayingCardModel } from '../../components/PlayingCard';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useHostAuthoritativeSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 import {
   createStandardDeck,
@@ -279,6 +280,27 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
     ),
   );
   const completedRef = useRef(false);
+  const applyActionRef = useRef<(seatIdx: number, action: 'fold' | 'check_call' | 'raise40' | 'raise100' | 'allin') => void>(() => {});
+  const nextHandRef = useRef<() => void>(() => {});
+
+  const sync = useHostAuthoritativeSync<HoldemState>({
+    gameId: 'texas_holdem',
+    state,
+    setState,
+    onHostAction: (payload, env) => {
+      if (payload.kind === 'poker_action' && typeof payload.action === 'string') {
+        const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+        if (seatIdx >= 0) {
+          applyActionRef.current(
+            seatIdx,
+            payload.action as 'fold' | 'check_call' | 'raise40' | 'raise100' | 'allin',
+          );
+        }
+      } else if (payload.kind === 'next_hand') {
+        nextHandRef.current();
+      }
+    },
+  });
 
   // Report final championship winner once
   useEffect(() => {
@@ -291,14 +313,14 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
 
     const champ = ranked[0];
     const isTie = ranked.length > 1 && ranked[1].chips === champ.chips && champ.seat.isAi !== ranked[1].seat.isAi;
-    const humanWon = !champ.seat.isAi && !isTie;
+    const humanWon = sync.isOnline ? champ.idx === sync.mySeatIndex : !champ.seat.isAi && !isTie;
 
     if (humanWon) parlorAudio.playWin();
     else if (!isTie) parlorAudio.playLose();
 
     onComplete({
       outcome: isTie ? 'draw' : humanWon ? 'win' : 'loss',
-      score: state.players[0]?.chips ?? 0,
+      score: state.players[sync.mySeatIndex]?.chips ?? state.players[0]?.chips ?? 0,
       winnerSeat: champ.idx,
       winnerName: champ.seat.name,
       summary: {
@@ -537,7 +559,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
     [activeSeats],
   );
 
-  // AI decision engine
+  // AI decision engine (Host-only when online)
   useEffect(() => {
     if (
       state.street === 'hand_over' ||
@@ -547,7 +569,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
       return;
     }
     const seat = activeSeats[state.turnSeat];
-    if (!seat || !seat.isAi) return;
+    if (!seat || !sync.shouldRunAi(seat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const p = state.players[state.turnSeat];
@@ -582,7 +604,35 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
     return () => window.clearTimeout(timer);
   }, [state.street, state.turnSeat, state.players, state.community, state.currentBet, state.pot, state.raisesThisStreet, activeSeats, applyPokerAction]);
 
+  applyActionRef.current = applyPokerAction;
+
+  const dispatchPokerAction = (action: 'fold' | 'check_call' | 'raise40' | 'raise100' | 'allin') => {
+    if (!isHumanTurn) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'poker_action', action, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    applyPokerAction(state.turnSeat, action);
+  };
+
   const handleNextHand = () => {
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'next_hand' });
+      return;
+    }
+    parlorAudio.playCardFlip();
+    setState((prev) =>
+      buildHandState(
+        prev.handNumber + 1,
+        prev.dealerSeat,
+        prev.players.map((p) => p.chips),
+        activeSeats,
+      ),
+    );
+  };
+  nextHandRef.current = () => {
     parlorAudio.playCardFlip();
     setState((prev) =>
       buildHandState(
@@ -594,8 +644,11 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
     );
   };
 
-  // Determine which human seat's cards to show face-up
+  // Determine which human seat's cards to show face-up (strictly private per player when online)
   const viewingSeat = useMemo(() => {
+    if (sync.isOnline) {
+      return Math.min(sync.mySeatIndex, activeSeats.length - 1);
+    }
     if (
       state.turnSeat >= 0 &&
       !activeSeats[state.turnSeat]?.isAi &&
@@ -605,11 +658,11 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
     }
     const firstHuman = activeSeats.findIndex((s) => !s.isAi);
     return firstHuman >= 0 ? firstHuman : 0;
-  }, [activeSeats, state.turnSeat, state.players]);
+  }, [activeSeats, state.turnSeat, state.players, sync.isOnline, sync.mySeatIndex]);
 
   const isHumanTurn =
     state.turnSeat >= 0 &&
-    !activeSeats[state.turnSeat]?.isAi &&
+    sync.canControlSeat(state.turnSeat, activeSeats[state.turnSeat]?.isAi ?? true) &&
     state.street !== 'hand_over' &&
     state.street !== 'finished';
 
@@ -835,7 +888,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
                 type="button"
                 className="pc-btn pc-btn--danger"
                 disabled={!isHumanTurn}
-                onClick={() => applyPokerAction(state.turnSeat, 'fold')}
+                onClick={() => dispatchPokerAction('fold')}
               >
                 {pick({ 'zh-TW': '棄牌 Fold', en: 'Fold', ja: 'フォールド' })}
               </button>
@@ -843,7 +896,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
                 type="button"
                 className="pc-btn pc-btn--gold"
                 disabled={!isHumanTurn}
-                onClick={() => applyPokerAction(state.turnSeat, 'check_call')}
+                onClick={() => dispatchPokerAction('check_call')}
               >
                 {toCall === 0
                   ? pick({ 'zh-TW': '過牌 Check', en: 'Check', ja: 'チェック' })
@@ -853,7 +906,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
                 type="button"
                 className="pc-btn"
                 disabled={!isHumanTurn || !activePlayer || activePlayer.chips <= toCall}
-                onClick={() => applyPokerAction(state.turnSeat, 'raise40')}
+                onClick={() => dispatchPokerAction('raise40')}
               >
                 {pick({ 'zh-TW': '加注 +40', en: 'Raise +40', ja: 'レイズ +40' })}
               </button>
@@ -861,7 +914,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
                 type="button"
                 className="pc-btn"
                 disabled={!isHumanTurn || !activePlayer || activePlayer.chips <= toCall + 40}
-                onClick={() => applyPokerAction(state.turnSeat, 'raise100')}
+                onClick={() => dispatchPokerAction('raise100')}
               >
                 {pick({ 'zh-TW': '加注 +100', en: 'Raise +100', ja: 'レイズ +100' })}
               </button>
@@ -869,7 +922,7 @@ export const TexasHoldemGame: React.FC<GameComponentProps> = ({
                 type="button"
                 className="pc-btn pc-btn--active"
                 disabled={!isHumanTurn || !activePlayer || activePlayer.chips <= 0}
-                onClick={() => applyPokerAction(state.turnSeat, 'allin')}
+                onClick={() => dispatchPokerAction('allin')}
               >
                 🔥 ALL-IN ({activePlayer?.chips ?? 0})
               </button>

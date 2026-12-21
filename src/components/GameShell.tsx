@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
-import { ArrowLeft, HelpCircle, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import {
+  ArrowLeft,
+  Crown,
+  HelpCircle,
+  Radio,
+  RotateCcw,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { parlorAudio } from '../systems/audio';
+import { useClassicsMultiplayer } from '../systems/multiplayer';
 import type { GameMeta, GameResultPayload, MedalTier, PartySeat } from '../types/classics';
 import { AvatarBadge } from './AvatarBadge';
 
@@ -36,6 +46,7 @@ export const GameShell: React.FC<GameShellProps> = ({
   children,
 }) => {
   const { pick } = useI18n();
+  const mp = useClassicsMultiplayer();
   const [showRules, setShowRules] = useState(false);
 
   return (
@@ -62,6 +73,15 @@ export const GameShell: React.FC<GameShellProps> = ({
                 {MEDAL_LABEL[medal].icon}
               </span>
             )}
+            {mp.isOnline && mp.room && (
+              <span className="pc-online-pill pc-tabular" title={mp.room.code}>
+                <Radio size={11} className="pc-mp-pulse-icon" />
+                <span>{mp.room.code}</span>
+                {mp.pingMs !== null && <span>· {mp.pingMs}ms</span>}
+                <span>· P{mp.mySeatIndex + 1}</span>
+                {mp.isHost && <Crown size={11} className="pc-online-pill__crown" />}
+              </span>
+            )}
           </div>
         </div>
 
@@ -72,7 +92,12 @@ export const GameShell: React.FC<GameShellProps> = ({
               avatarId={seat.avatarId}
               size="sm"
               isAi={seat.isAi}
-              label={seat.name}
+              active={mp.isOnline && seat.seatIndex === mp.mySeatIndex}
+              label={
+                mp.isOnline && seat.seatIndex === mp.mySeatIndex
+                  ? `${seat.name} ★`
+                  : seat.name
+              }
             />
           ))}
         </div>
@@ -126,6 +151,12 @@ export const GameShell: React.FC<GameShellProps> = ({
       )}
 
       <main className="pc-felt-stage">
+        {mp.statusToast && (
+          <div className={`pc-mp-toast pc-mp-toast--table pc-mp-toast--${mp.statusToast.tone}`} role="status">
+            <span>{pick(mp.statusToast.message)}</span>
+          </div>
+        )}
+
         <div className="pc-felt-stage__inner">{children}</div>
 
         {result && (
@@ -137,10 +168,10 @@ export const GameShell: React.FC<GameShellProps> = ({
               <div className="pc-result-banner__body">
                 <div className="pc-result-banner__headline">
                   {result.outcome === 'win'
-                    ? pick({ 'zh-TW': '✦ 勝利！VICTORY ✦', en: '✦ VICTORY! ✦', ja: '✦ 勝利！VICTORY ✦' })
+                    ? pick({ 'zh-TW': '✦ 勝利！ ✦', en: '✦ VICTORY! ✦', ja: '✦ 勝利！ ✦' })
                     : result.outcome === 'draw'
-                      ? pick({ 'zh-TW': '✦ 平手 · DRAW ✦', en: '✦ DRAW ✦', ja: '✦ 引き分け · DRAW ✦' })
-                      : pick({ 'zh-TW': '✦ 對局結束 · MATCH COMPLETE ✦', en: '✦ MATCH COMPLETE ✦', ja: '✦ 対局終了 ✦' })}
+                      ? pick({ 'zh-TW': '✦ 平手 ✦', en: '✦ DRAW ✦', ja: '✦ 引き分け ✦' })
+                      : pick({ 'zh-TW': '✦ 對局結束 ✦', en: '✦ MATCH COMPLETE ✦', ja: '✦ 対局終了 ✦' })}
                 </div>
                 <div className="pc-result-banner__summary">{pick(result.summary)}</div>
               </div>
@@ -154,7 +185,9 @@ export const GameShell: React.FC<GameShellProps> = ({
                   }}
                 >
                   <RotateCcw size={14} />
-                  {pick({ 'zh-TW': '再來一局', en: 'Play Again', ja: 'もう一局' })}
+                  {mp.isOnline
+                    ? pick({ 'zh-TW': '全員再戰', en: 'Rematch', ja: '再戦する' })
+                    : pick({ 'zh-TW': '再來一局', en: 'Play Again', ja: 'もう一局' })}
                 </button>
                 <button
                   type="button"

@@ -3,6 +3,7 @@ import { Undo2 } from 'lucide-react';
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps } from '../../types/classics';
 
 const SIZE = 15;
@@ -293,11 +294,31 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
   const [aiThinking, setAiThinking] = useState(false);
 
   const completedRef = useRef(false);
+  const commitMoveRef = useRef<(r: number, c: number, isRemote?: boolean) => void>(() => {});
+
+  const sync = useOnlineGameSync({
+    gameId: 'gomoku',
+    onRemoteAction: (payload) => {
+      if (payload.kind === 'move' && typeof payload.row === 'number' && typeof payload.col === 'number') {
+        commitMoveRef.current(payload.row, payload.col, true);
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (Array.isArray(payload.board)) {
+        setBoard(payload.board as CellValue[][]);
+        if (payload.turn === 0 || payload.turn === 1) setTurn(payload.turn);
+        if (Array.isArray(payload.history)) setHistory(payload.history as MoveRecord[]);
+        if (payload.winLine !== undefined) setWinLine(payload.winLine as [number, number][] | null);
+        if (typeof payload.isDraw === 'boolean') setIsDraw(payload.isDraw);
+      }
+    },
+  });
 
   const seat0 = seats[0];
   const seat1 = seats[1] ?? seats[0];
   const activeSeat = turn === 0 ? seat0 : seat1;
   const gameOver = winLine !== null || isDraw;
+  const canInteract = !gameOver && sync.canControlSeat(turn, activeSeat.isAi);
 
   const winSet = useMemo(() => {
     const s = new Set<string>();
@@ -310,27 +331,47 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
   const lastMove = history.length > 0 ? history[history.length - 1] : null;
 
   const commitMove = useCallback(
-    (r: number, c: number) => {
+    (r: number, c: number, isRemote = false) => {
       if (gameOver || board[r][c] !== 0) return;
 
       const stone: 1 | 2 = turn === 0 ? 1 : 2;
       const nextBoard = cloneBoard(board);
       nextBoard[r][c] = stone;
+      const nextHistory = [...history, { r, c, stone }];
 
       parlorAudio.playWoodPiece();
       setBoard(nextBoard);
-      setHistory((prev) => [...prev, { r, c, stone }]);
+      setHistory(nextHistory);
       setHoverCell(null);
 
       const line = findWinLine(nextBoard, r, c, stone);
+      const nextDraw = !line && nextHistory.length >= SIZE * SIZE;
+      const nextTurn: 0 | 1 = line || nextDraw ? turn : turn === 0 ? 1 : 0;
+
+      if (sync.isOnline) {
+        if (!isRemote) {
+          sync.sendGameAction({ kind: 'move', row: r, col: c });
+        }
+        if (sync.isHost) {
+          sync.sendGameBoardSync({
+            board: nextBoard,
+            turn: nextTurn,
+            history: nextHistory,
+            winLine: line,
+            isDraw: nextDraw,
+          });
+        }
+      }
+
       if (line) {
         setWinLine(line);
         if (!completedRef.current) {
           completedRef.current = true;
           const winnerSeat = turn;
           const winner = winnerSeat === 0 ? seat0 : seat1;
+          const didWin = sync.isOnline ? winnerSeat === sync.mySeatIndex : !winner.isAi;
           onComplete({
-            outcome: winner.isAi ? 'loss' : 'win',
+            outcome: didWin ? 'win' : 'loss',
             winnerSeat,
             winnerName: winner.name,
             score: Math.max(100, 300 - history.length),
@@ -344,7 +385,7 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
         return;
       }
 
-      if (history.length + 1 >= SIZE * SIZE) {
+      if (nextDraw) {
         setIsDraw(true);
         if (!completedRef.current) {
           completedRef.current = true;
@@ -360,14 +401,15 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
         return;
       }
 
-      setTurn(turn === 0 ? 1 : 0);
+      setTurn(nextTurn);
     },
-    [board, gameOver, history.length, onComplete, seat0, seat1, turn],
+    [board, gameOver, history, onComplete, seat0, seat1, sync, turn],
   );
+  commitMoveRef.current = commitMove;
 
-  // Trigger AI move cleanly
+  // Trigger AI move cleanly (Host-only when online)
   useEffect(() => {
-    if (gameOver || !activeSeat?.isAi) {
+    if (gameOver || !sync.shouldRunAi(activeSeat?.isAi ?? false)) {
       setAiThinking(false);
       return;
     }
@@ -383,7 +425,7 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
     }, 340);
 
     return () => window.clearTimeout(timer);
-  }, [activeSeat?.isAi, board, commitMove, gameOver, turn]);
+  }, [activeSeat?.isAi, board, commitMove, gameOver, sync, turn]);
 
   const handleUndo = () => {
     if (gameOver || aiThinking || history.length === 0) return;
@@ -459,7 +501,7 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
             type="button"
             className="pc-btn pc-btn--sm"
             onClick={handleUndo}
-            disabled={gameOver || aiThinking || history.length === 0}
+            disabled={sync.isOnline || gameOver || aiThinking || history.length === 0}
           >
             <Undo2 size={14} />
             {pick({ 'zh-TW': '悔棋', en: 'Undo', ja: '待った' })}
@@ -583,8 +625,7 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
                 const isLast = lastMove !== null && lastMove.r === r && lastMove.c === c;
                 const isWin = winSet.has(`${r},${c}`);
                 const isHovered =
-                  !gameOver &&
-                  !activeSeat.isAi &&
+                  canInteract &&
                   cell === 0 &&
                   hoverCell !== null &&
                   hoverCell[0] === r &&
@@ -598,9 +639,9 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
                     key={`${r}-${c}`}
                     type="button"
                     aria-label={`Row ${r + 1} Col ${COL_LABELS[c]}`}
-                    disabled={gameOver || activeSeat.isAi || cell !== 0}
+                    disabled={!canInteract || cell !== 0}
                     onMouseEnter={() => setHoverCell([r, c])}
-                    onClick={() => commitMove(r, c)}
+                    onClick={() => canInteract && commitMove(r, c)}
                     style={{
                       position: 'absolute',
                       left: `${leftPct}%`,
@@ -612,7 +653,7 @@ export const GomokuGame: React.FC<GameComponentProps> = ({ seats, onComplete }) 
                       alignItems: 'center',
                       justifyContent: 'center',
                       padding: 0,
-                      cursor: !gameOver && !activeSeat.isAi && cell === 0 ? 'pointer' : 'default',
+                      cursor: canInteract && cell === 0 ? 'pointer' : 'default',
                     }}
                   >
                     {cell !== 0 && (

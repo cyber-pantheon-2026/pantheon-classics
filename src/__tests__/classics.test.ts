@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_LIST, buildMatchSeats } from '../data/avatars';
+import { AVATAR_LIST, buildMatchSeats, buildOnlineMatchSeats } from '../data/avatars';
 import { GAMES_CATALOG, GAME_MAP } from '../data/catalog';
 import {
   createStandardDeck,
@@ -9,6 +9,7 @@ import {
 } from '../games/cards/deckUtils';
 import { GAME_REGISTRY } from '../games/registry';
 import { generateSudokuPuzzle } from '../games/tabletop/SudokuGame';
+import { CLASSICS_NAMESPACE, REALTIME_URL, sanitizeAvatarId } from '../systems/multiplayer';
 import { createDefaultSave, mergeSaveData, recordGameOutcome } from '../systems/save';
 
 describe('Pantheon Classics — Catalog, Registry & Branding Integrity', () => {
@@ -141,5 +142,48 @@ describe('Chess, Sudoku & Medal Progression', () => {
     const merged = mergeSaveData(save, other);
     expect(merged.progress.gomoku?.medal).toBe('gold');
     expect(merged.progress.chess?.medal).toBe('bronze');
+  });
+});
+
+describe('Real-Time Multiplayer Contract & Online Seat Assignment', () => {
+  it('points to the live Cyber Pantheon Realtime /classics namespace', () => {
+    expect(REALTIME_URL).toBe('https://cyber-pantheon-realtime.e87870823.workers.dev');
+    expect(CLASSICS_NAMESPACE).toBe('/classics');
+    expect(sanitizeAvatarId('claude')).toBe('claude');
+    expect(sanitizeAvatarId('unknown_id', 'gemini')).toBe('gemini');
+  });
+
+  it('builds online seats with connected humans and auto-fills empty/disconnected seats with AI takeover', () => {
+    const holdem = GAME_MAP.texas_holdem;
+    const room = {
+      code: 'ABC12',
+      gameId: 'texas_holdem' as const,
+      status: 'playing' as const,
+      hostId: 'sock-1',
+      maxSeats: 4,
+      humanCount: 2,
+      seats: [
+        { seatIndex: 0, socketId: 'sock-1', name: 'Alice', characterId: 'gemini', connected: true },
+        { seatIndex: 1, socketId: 'sock-2', name: 'Bob', characterId: 'grok', connected: true },
+        { seatIndex: 2, socketId: 'sock-3', name: 'Charlie', characterId: 'claude', connected: false },
+      ],
+    };
+
+    const seats = buildOnlineMatchSeats(
+      holdem,
+      room,
+      ['gemini', 'chatgpt', 'claude', 'grok'],
+      'en',
+      { 1: { avatarId: 'kimi', name: 'Bob★' } },
+    );
+
+    expect(seats).toHaveLength(4);
+    expect(seats[0]).toMatchObject({ seatIndex: 0, name: 'Alice', avatarId: 'gemini', isAi: false });
+    expect(seats[1]).toMatchObject({ seatIndex: 1, name: 'Bob★', avatarId: 'kimi', isAi: false });
+    // Seat 2 disconnected -> instant AI takeover
+    expect(seats[2].isAi).toBe(true);
+    // Seat 3 empty -> AI auto-fill
+    expect(seats[3].isAi).toBe(true);
+    expect(seats[2].avatarId).not.toBe(seats[3].avatarId);
   });
 });

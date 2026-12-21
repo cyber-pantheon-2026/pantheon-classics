@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps } from '../../types/classics';
 
 // Kalah indices:
@@ -249,21 +250,57 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
   const [aiThinking, setAiThinking] = useState(false);
 
   const completedRef = useRef(false);
+  const sowRef = useRef<(pitIdx: number, isRemote?: boolean) => void>(() => {});
+
+  const sync = useOnlineGameSync({
+    gameId: 'mancala',
+    onRemoteAction: (payload) => {
+      if (payload.kind === 'move' && typeof payload.pitIdx === 'number') {
+        sowRef.current(payload.pitIdx, true);
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (Array.isArray(payload.pits)) {
+        setPits(payload.pits as number[]);
+        if (payload.turn === 0 || payload.turn === 1) setTurn(payload.turn);
+        if (typeof payload.lastPit === 'number' || payload.lastPit === null) {
+          setLastPit(payload.lastPit as number | null);
+        }
+        if (typeof payload.gameOver === 'boolean') setGameOver(payload.gameOver);
+        setTurnTick((t) => t + 1);
+      }
+    },
+  });
 
   const seat0 = seats[0];
   const seat1 = seats[1] ?? seats[0];
   const activeSeat = turn === 0 ? seat0 : seat1;
 
   const handleSow = useCallback(
-    (pitIdx: number) => {
+    (pitIdx: number, isRemote = false) => {
       if (gameOver) return;
       const [minP, maxP] = ownPitRange(turn);
       if (pitIdx < minP || pitIdx > maxP || pits[pitIdx] === 0) return;
 
       const res = simulateSow(pits, pitIdx, turn);
+      const nextTurn: 0 | 1 = res.ended || res.extraTurn ? turn : turn === 0 ? 1 : 0;
       setPits(res.pits);
       setLastPit(res.lastIdx);
       setTurnTick((t) => t + 1);
+
+      if (sync.isOnline) {
+        if (!isRemote) {
+          sync.sendGameAction({ kind: 'move', pitIdx });
+        }
+        if (sync.isHost) {
+          sync.sendGameBoardSync({
+            pits: res.pits,
+            turn: nextTurn,
+            lastPit: res.lastIdx,
+            gameOver: res.ended,
+          });
+        }
+      }
 
       if (res.captured > 0 || res.extraTurn) {
         parlorAudio.playAlert();
@@ -297,8 +334,9 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
           } else {
             const winnerSeat = s0 > s1 ? 0 : 1;
             const winner = winnerSeat === 0 ? seat0 : seat1;
+            const didWin = sync.isOnline ? winnerSeat === sync.mySeatIndex : !winner.isAi;
             onComplete({
-              outcome: winner.isAi ? 'loss' : 'win',
+              outcome: didWin ? 'win' : 'loss',
               winnerSeat,
               winnerName: winner.name,
               score: Math.max(s0, s1),
@@ -335,12 +373,13 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
         setTurn(turn === 0 ? 1 : 0);
       }
     },
-    [activeSeat.name, gameOver, onComplete, pick, pits, seat0, seat1, turn],
+    [activeSeat.name, gameOver, onComplete, pick, pits, seat0, seat1, sync, turn],
   );
+  sowRef.current = handleSow;
 
-  // AI Turn Effect (turnTick ensures extra turns also trigger AI!)
+  // AI Turn Effect (Host-only when online; turnTick ensures extra turns also trigger AI!)
   useEffect(() => {
-    if (gameOver || !activeSeat?.isAi) {
+    if (gameOver || !sync.shouldRunAi(activeSeat?.isAi ?? false)) {
       setAiThinking(false);
       return;
     }
@@ -354,7 +393,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
     }, 520);
 
     return () => window.clearTimeout(timer);
-  }, [activeSeat?.isAi, gameOver, handleSow, pits, turn, turnTick]);
+  }, [activeSeat?.isAi, gameOver, handleSow, pits, sync, turn, turnTick]);
 
   const topPits = [12, 11, 10, 9, 8, 7];
   const bottomPits = [0, 1, 2, 3, 4, 5];
@@ -510,7 +549,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
             <div className="pc-mancala-pits" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
               {topPits.map((idx) => {
                 const count = pits[idx];
-                const clickable = !gameOver && turn === 1 && !seat1.isAi && count > 0;
+                const clickable = !gameOver && turn === 1 && sync.canControlSeat(1, seat1.isAi) && count > 0;
                 const isLast = lastPit === idx;
                 return (
                   <button
@@ -568,7 +607,7 @@ export const MancalaGame: React.FC<GameComponentProps> = ({ seats, onComplete })
             <div className="pc-mancala-pits" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
               {bottomPits.map((idx) => {
                 const count = pits[idx];
-                const clickable = !gameOver && turn === 0 && !seat0.isAi && count > 0;
+                const clickable = !gameOver && turn === 0 && sync.canControlSeat(0, seat0.isAi) && count > 0;
                 const isLast = lastPit === idx;
                 return (
                   <button

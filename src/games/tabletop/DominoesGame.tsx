@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText } from '../../types/classics';
 
 interface DominoTile {
@@ -165,11 +166,72 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
 
   const completedRef = useRef(false);
   const chainScrollRef = useRef<HTMLDivElement | null>(null);
+  const placeTileRef = useRef<(tile: DominoTile, side: 'left' | 'right') => void>(() => {});
+  const drawRef = useRef<() => void>(() => {});
+  const passRef = useRef<() => void>(() => {});
+  const finishRef = useRef<(finalHands: DominoTile[][], reason: 'empty' | 'blocked', emptyWinnerIdx?: number) => void>(() => {});
+  const snapRef = useRef({ hands, boneyard, chain, turnIdx, consecutivePasses, statusNote, finished });
+  snapRef.current = { hands, boneyard, chain, turnIdx, consecutivePasses, statusNote, finished };
+
+  const sync = useOnlineGameSync({
+    gameId: 'dominoes',
+    onRemoteAction: (payload, env) => {
+      if (!sync.isHost) return;
+      if (payload.kind === 'request_sync') {
+        sync.sendGameBoardSync({ snap: snapRef.current });
+        return;
+      }
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx !== snapRef.current.turnIdx) return;
+      if (payload.kind === 'place' && typeof payload.tileId === 'string' && (payload.side === 'left' || payload.side === 'right')) {
+        const tile = (snapRef.current.hands[seatIdx] ?? []).find((t) => t.id === payload.tileId);
+        if (tile) placeTileRef.current(tile, payload.side);
+      } else if (payload.kind === 'draw') {
+        drawRef.current();
+      } else if (payload.kind === 'pass') {
+        passRef.current();
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      const snap = payload.snap as (typeof snapRef.current & { endReason?: 'empty' | 'blocked'; emptyWinnerIdx?: number }) | undefined;
+      if (!snap) return;
+      setHands(snap.hands);
+      setBoneyard(snap.boneyard);
+      setChain(snap.chain);
+      setTurnIdx(snap.turnIdx);
+      setConsecutivePasses(snap.consecutivePasses);
+      setStatusNote(snap.statusNote);
+      if (snap.finished && !completedRef.current) {
+        const emptyIdx = snap.hands.findIndex((h) => h.length === 0);
+        finishRef.current(snap.hands, emptyIdx >= 0 ? 'empty' : 'blocked', emptyIdx >= 0 ? emptyIdx : undefined);
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!sync.isOnline || sync.isHost) return;
+    sync.sendGameAction({ kind: 'request_sync' });
+  }, [sync.isHost, sync.isOnline, sync.sendGameAction]);
+
+  useEffect(() => {
+    if (!sync.isOnline || !sync.isHost) return;
+    sync.sendGameBoardSync({
+      snap: { hands, boneyard, chain, turnIdx, consecutivePasses, statusNote, finished },
+    });
+  }, [boneyard, chain, consecutivePasses, finished, hands, statusNote, sync, turnIdx]);
 
   const leftEnd = chain.length > 0 ? chain[0].leftVal : null;
   const rightEnd = chain.length > 0 ? chain[chain.length - 1].rightVal : null;
   const currentSeat = activeSeats[turnIdx] ?? activeSeats[0];
+  const canActNow = !finished && sync.canControlSeat(turnIdx, currentSeat.isAi);
+  const viewingSeat = sync.isOnline
+    ? Math.min(sync.mySeatIndex, activeSeats.length - 1)
+    : currentSeat.isAi
+      ? 0
+      : turnIdx;
   const currentHand = hands[turnIdx] ?? [];
+  const viewingHand = hands[viewingSeat] ?? [];
 
   const finishMatch = useCallback(
     (finalHands: DominoTile[][], reason: 'empty' | 'blocked', emptyWinnerIdx?: number) => {
@@ -187,8 +249,9 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
       const tied = reason === 'blocked' && sums.filter((s) => s === sums[winnerIdx]).length > 1;
       const winner = activeSeats[winnerIdx];
       const totalOpponentPips = sums.reduce((acc, v, i) => (i === winnerIdx ? acc : acc + v), 0);
+      const didWin = sync.isOnline ? winnerIdx === sync.mySeatIndex : !winner.isAi;
 
-      if (tied || !winner.isAi) {
+      if (tied || didWin) {
         parlorAudio.playWin();
       } else {
         parlorAudio.playLose();
@@ -213,15 +276,16 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
             };
 
       onComplete({
-        outcome: tied ? 'draw' : !winner.isAi ? 'win' : 'loss',
+        outcome: tied ? 'draw' : didWin ? 'win' : 'loss',
         score: totalOpponentPips,
         winnerSeat: tied ? undefined : winner.seatIndex,
         winnerName: tied ? undefined : winner.name,
         summary,
       });
     },
-    [activeSeats, onComplete],
+    [activeSeats, onComplete, sync.isOnline, sync.mySeatIndex],
   );
+  finishRef.current = finishMatch;
 
   const placeTile = useCallback(
     (tile: DominoTile, side: 'left' | 'right') => {
@@ -265,6 +329,7 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     },
     [activeSeats.length, chain, currentSeat.name, finishMatch, finished, hands, turnIdx],
   );
+  placeTileRef.current = placeTile;
 
   const drawFromBoneyard = useCallback(() => {
     if (finished || boneyard.length === 0) return;
@@ -281,6 +346,7 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
       }),
     );
   }, [boneyard, currentSeat.name, finished, hands, pick, turnIdx]);
+  drawRef.current = drawFromBoneyard;
 
   const passTurn = useCallback(() => {
     if (finished) return;
@@ -301,10 +367,11 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     }
     setTurnIdx((turnIdx + 1) % activeSeats.length);
   }, [activeSeats.length, consecutivePasses, currentSeat.name, finishMatch, finished, hands, pick, turnIdx]);
+  passRef.current = passTurn;
 
-  // AI turn automation
+  // AI turn automation (Host-only when online)
   useEffect(() => {
-    if (finished || !currentSeat.isAi) return;
+    if (finished || !sync.shouldRunAi(currentSeat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const options: { tile: DominoTile; side: 'left' | 'right'; weight: number }[] = [];
@@ -342,12 +409,43 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
   const selectedTile = currentHand.find((t) => t.id === selectedTileId) ?? null;
   const selectedFit = selectedTile ? canPlayOn(selectedTile, leftEnd, rightEnd) : { left: false, right: false };
 
+  const dispatchPlace = (tile: DominoTile, side: 'left' | 'right') => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playWoodPiece();
+      setSelectedTileId(null);
+      sync.sendGameAction({ kind: 'place', tileId: tile.id, side, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    placeTile(tile, side);
+  };
+
+  const dispatchDraw = () => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardFlip();
+      sync.sendGameAction({ kind: 'draw', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    drawFromBoneyard();
+  };
+
+  const dispatchPass = () => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'pass', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    passTurn();
+  };
+
   const handleTileClick = (tile: DominoTile) => {
-    if (currentSeat.isAi || finished) return;
+    if (!canActNow) return;
     const fit = canPlayOn(tile, leftEnd, rightEnd);
     if (!fit.left && !fit.right) return;
     if (chain.length === 0) {
-      placeTile(tile, 'left');
+      dispatchPlace(tile, 'left');
       return;
     }
     if (fit.left && fit.right && leftEnd !== rightEnd) {
@@ -355,7 +453,7 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
       setSelectedTileId((prev) => (prev === tile.id ? null : tile.id));
       return;
     }
-    placeTile(tile, fit.left ? 'left' : 'right');
+    dispatchPlace(tile, fit.left ? 'left' : 'right');
   };
 
   return (
@@ -530,33 +628,33 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
                 })}
           </div>
 
-          {!currentSeat.isAi && !finished && (
+          {canActNow && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {selectedTile && selectedFit.left && selectedFit.right && (
                 <>
                   <button
                     type="button"
                     className="pc-btn pc-btn--gold pc-btn--sm"
-                    onClick={() => placeTile(selectedTile, 'left')}
+                    onClick={() => dispatchPlace(selectedTile, 'left')}
                   >
                     ◀ {pick({ 'zh-TW': `接左端 (${leftEnd})`, en: `Place Left (${leftEnd})`, ja: `左端へ (${leftEnd})` })}
                   </button>
                   <button
                     type="button"
                     className="pc-btn pc-btn--gold pc-btn--sm"
-                    onClick={() => placeTile(selectedTile, 'right')}
+                    onClick={() => dispatchPlace(selectedTile, 'right')}
                   >
                     {pick({ 'zh-TW': `接右端 (${rightEnd})`, en: `Place Right (${rightEnd})`, ja: `右端へ (${rightEnd})` })} ▶
                   </button>
                 </>
               )}
               {playableIds.size === 0 && boneyard.length > 0 && (
-                <button type="button" className="pc-btn pc-btn--gold pc-btn--sm" onClick={drawFromBoneyard}>
+                <button type="button" className="pc-btn pc-btn--gold pc-btn--sm" onClick={dispatchDraw}>
                   🎴 {pick({ 'zh-TW': `摸牌 (${boneyard.length})`, en: `Draw (${boneyard.length})`, ja: `山から引く (${boneyard.length})` })}
                 </button>
               )}
               {playableIds.size === 0 && boneyard.length === 0 && (
-                <button type="button" className="pc-btn pc-btn--danger pc-btn--sm" onClick={passTurn}>
+                <button type="button" className="pc-btn pc-btn--danger pc-btn--sm" onClick={dispatchPass}>
                   ⏭ {pick({ 'zh-TW': '無牌可出・過牌', en: 'Pass Turn', ja: 'パスする' })}
                 </button>
               )}
@@ -565,8 +663,8 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', padding: '6px 0' }}>
-          {(currentSeat.isAi ? hands[0] : currentHand).map((tile) => {
-            const isPlayable = !currentSeat.isAi && !finished && playableIds.has(tile.id);
+          {viewingHand.map((tile) => {
+            const isPlayable = canActNow && playableIds.has(tile.id);
             return (
               <DominoTileView
                 key={tile.id}
@@ -575,7 +673,7 @@ export const DominoesGame: React.FC<GameComponentProps> = ({ seats, onComplete }
                 orientation="vertical"
                 size="md"
                 playable={isPlayable}
-                selected={!currentSeat.isAi && selectedTileId === tile.id}
+                selected={canActNow && selectedTileId === tile.id}
                 onClick={isPlayable ? () => handleTileClick(tile) : undefined}
               />
             );

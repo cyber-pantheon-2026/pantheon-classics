@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText } from '../../types/classics';
 
 type YachtCategory =
@@ -314,6 +315,60 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
 
   const completedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
+  const rollRef = useRef<(overrideLocked?: boolean[]) => void>(() => {});
+  const commitRef = useRef<(cat: YachtCategory, currentDice: number[]) => void>(() => {});
+  const finishMatchRef = useRef<(finalSheets: ScoreSheet[]) => void>(() => {});
+  const stateSnapRef = useRef({ sheets, turnIdx, roundNum, dice, locked, rollsLeft, lastNote, finished });
+  stateSnapRef.current = { sheets, turnIdx, roundNum, dice, locked, rollsLeft, lastNote, finished };
+
+  const sync = useOnlineGameSync({
+    gameId: 'yacht_dice',
+    onRemoteAction: (payload, env) => {
+      if (!sync.isHost) return;
+      if (payload.kind === 'request_sync') {
+        sync.sendGameBoardSync({ snap: stateSnapRef.current });
+        return;
+      }
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx !== stateSnapRef.current.turnIdx) return;
+      if (payload.kind === 'roll') {
+        rollRef.current();
+      } else if (payload.kind === 'toggle_lock' && typeof payload.idx === 'number') {
+        setLocked((prev) => prev.map((v, i) => (i === payload.idx ? !v : v)));
+      } else if (payload.kind === 'unlock_all') {
+        setLocked([false, false, false, false, false]);
+      } else if (payload.kind === 'score' && typeof payload.cat === 'string') {
+        commitRef.current(payload.cat as YachtCategory, stateSnapRef.current.dice);
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      const snap = payload.snap as typeof stateSnapRef.current | undefined;
+      if (!snap) return;
+      setSheets(snap.sheets);
+      setTurnIdx(snap.turnIdx);
+      setRoundNum(snap.roundNum);
+      setDice(snap.dice);
+      setLocked(snap.locked);
+      setRollsLeft(snap.rollsLeft);
+      setLastNote(snap.lastNote);
+      if (snap.finished && !completedRef.current) {
+        finishMatchRef.current(snap.sheets);
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!sync.isOnline || sync.isHost) return;
+    sync.sendGameAction({ kind: 'request_sync' });
+  }, [sync.isHost, sync.isOnline, sync.sendGameAction]);
+
+  useEffect(() => {
+    if (!sync.isOnline || !sync.isHost) return;
+    sync.sendGameBoardSync({
+      snap: { sheets, turnIdx, roundNum, dice, locked, rollsLeft, lastNote, finished },
+    });
+  }, [dice, finished, lastNote, locked, rollsLeft, roundNum, sheets, sync, turnIdx]);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
@@ -329,6 +384,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
   }, []);
 
   const currentSeat = activeSeats[turnIdx] ?? activeSeats[0];
+  const canActNow = sync.canControlSeat(turnIdx, currentSeat.isAi);
   const hasRolled = rollsLeft < 3;
 
   const finishMatch = useCallback(
@@ -345,9 +401,11 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
       const maxScore = totals[bestIdx];
       const tied = totals.filter((t) => t === maxScore).length > 1;
       const winner = activeSeats[bestIdx];
-      const humanWon = activeSeats.length === 1
-        ? maxScore >= 160
-        : !tied && !winner.isAi;
+      const humanWon = sync.isOnline
+        ? !tied && bestIdx === sync.mySeatIndex
+        : activeSeats.length === 1
+          ? maxScore >= 160
+          : !tied && !winner.isAi;
 
       if (tied && activeSeats.length > 1) {
         parlorAudio.playWin();
@@ -382,18 +440,19 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
             ? 'win'
             : tied
               ? 'draw'
-              : !winner.isAi
+              : humanWon
                 ? 'win'
                 : 'loss',
-        score: maxScore,
+        score: sync.isOnline ? totals[sync.mySeatIndex] ?? maxScore : maxScore,
         winnerSeat: tied ? undefined : winner.seatIndex,
         winnerName: tied ? undefined : winner.name,
         summary,
         medal: maxScore >= 240 ? 'gold' : maxScore >= 190 ? 'silver' : 'bronze',
       });
     },
-    [activeSeats, onComplete],
+    [activeSeats, onComplete, sync.isOnline, sync.mySeatIndex],
   );
+  finishMatchRef.current = finishMatch;
 
   const performRoll = useCallback(
     (overrideLocked?: boolean[]) => {
@@ -411,6 +470,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
     },
     [finished, isRolling, locked, rollsLeft, schedule],
   );
+  rollRef.current = performRoll;
 
   const commitCategory = useCallback(
     (cat: YachtCategory, currentDice: number[]) => {
@@ -444,10 +504,11 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
     },
     [activeSeats.length, currentSeat.name, finishMatch, finished, pick, sheets, turnIdx],
   );
+  commitRef.current = commitCategory;
 
-  // Smooth AI turn driver
+  // Smooth AI turn driver (Host-only when online)
   useEffect(() => {
-    if (finished || !currentSeat.isAi || isRolling) return;
+    if (finished || !sync.shouldRunAi(currentSeat.isAi) || isRolling) return;
 
     if (rollsLeft === 3) {
       const id = schedule(() => performRoll([false, false, false, false, false]), 480);
@@ -474,9 +535,43 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
   }, [commitCategory, currentSeat.isAi, dice, finished, isRolling, performRoll, rollsLeft, schedule, sheets, turnIdx]);
 
   const toggleLock = (idx: number) => {
-    if (currentSeat.isAi || !hasRolled || rollsLeft === 0 || isRolling || finished) return;
+    if (!canActNow || !hasRolled || rollsLeft === 0 || isRolling || finished) return;
     parlorAudio.playUiClick();
+    if (sync.isOnline && !sync.isHost) {
+      sync.sendGameAction({ kind: 'toggle_lock', idx, seatIndex: sync.mySeatIndex });
+      return;
+    }
     setLocked((prev) => prev.map((v, i) => (i === idx ? !v : v)));
+  };
+
+  const handleUserRoll = () => {
+    if (!canActNow || rollsLeft <= 0 || isRolling || finished) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playDiceRoll();
+      sync.sendGameAction({ kind: 'roll', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    performRoll();
+  };
+
+  const handleUserUnlockAll = () => {
+    if (!canActNow) return;
+    parlorAudio.playUiClick();
+    if (sync.isOnline && !sync.isHost) {
+      sync.sendGameAction({ kind: 'unlock_all', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    setLocked([false, false, false, false, false]);
+  };
+
+  const handleUserScore = (cat: YachtCategory) => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playWoodPiece();
+      sync.sendGameAction({ kind: 'score', cat, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    commitCategory(cat, dice);
   };
 
   return (
@@ -569,7 +664,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
                 value={val}
                 locked={locked[idx]}
                 rolling={isRolling}
-                canToggle={!currentSeat.isAi && hasRolled && rollsLeft > 0 && !isRolling && !finished}
+                canToggle={canActNow && hasRolled && rollsLeft > 0 && !isRolling && !finished}
                 onToggle={() => toggleLock(idx)}
               />
             ))}
@@ -579,8 +674,8 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
             <button
               type="button"
               className="pc-btn pc-btn--gold"
-              disabled={currentSeat.isAi || rollsLeft <= 0 || isRolling || finished}
-              onClick={() => performRoll()}
+              disabled={!canActNow || rollsLeft <= 0 || isRolling || finished}
+              onClick={handleUserRoll}
               style={{ minWidth: 168, padding: '11px 22px', fontSize: '0.96rem' }}
             >
               🎲{' '}
@@ -592,14 +687,11 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
                     ja: `振り直す (${rollsLeft})`,
                   })}
             </button>
-            {hasRolled && rollsLeft > 0 && !currentSeat.isAi && !finished && (
+            {hasRolled && rollsLeft > 0 && canActNow && !finished && (
               <button
                 type="button"
                 className="pc-btn pc-btn--sm"
-                onClick={() => {
-                  parlorAudio.playUiClick();
-                  setLocked([false, false, false, false, false]);
-                }}
+                onClick={handleUserUnlockAll}
               >
                 {pick({ 'zh-TW': '全部解鎖', en: 'Unlock All', ja: '全解除' })}
               </button>
@@ -696,7 +788,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
                           pIdx === turnIdx &&
                           val === undefined &&
                           hasRolled &&
-                          !currentSeat.isAi &&
+                          canActNow &&
                           !isRolling &&
                           !finished;
                         const preview = scoreCategory(cat.id, dice);
@@ -723,7 +815,7 @@ export const YachtDiceGame: React.FC<GameComponentProps> = ({ seats, onComplete 
                               <button
                                 type="button"
                                 className="pc-tabular"
-                                onClick={() => commitCategory(cat.id, dice)}
+                                onClick={() => handleUserScore(cat.id)}
                                 style={{
                                   width: '100%',
                                   padding: '5px 6px',

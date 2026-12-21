@@ -8,6 +8,7 @@ import {
 } from '../../components/PlayingCard';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useHostAuthoritativeSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 import { createStandardDeck, shuffleDeck, STANDARD_SUITS, SUIT_ORDER } from './deckUtils';
 
@@ -146,6 +147,26 @@ export const SevensGame: React.FC<GameComponentProps> = ({
 
   const [state, setState] = useState<SevensState>(() => createInitialState(seatCount));
   const completedRef = useRef(false);
+  const applyCardActionRef = useRef<(seatIdx: number, card: PlayingCardModel, mode: 'play' | 'cover') => void>(() => {});
+  const handsRef = useRef(state.hands);
+  handsRef.current = state.hands;
+
+  const sync = useHostAuthoritativeSync<SevensState>({
+    gameId: 'sevens',
+    state,
+    setState,
+    onHostAction: (payload, env) => {
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx < 0) return;
+      if (
+        (payload.mode === 'play' || payload.mode === 'cover') &&
+        typeof payload.cardId === 'string'
+      ) {
+        const card = (handsRef.current[seatIdx] ?? []).find((c) => c.id === payload.cardId);
+        if (card) applyCardActionRef.current(seatIdx, card, payload.mode);
+      }
+    },
+  });
 
   // Report completion once
   useEffect(() => {
@@ -167,12 +188,12 @@ export const SevensGame: React.FC<GameComponentProps> = ({
       ranked[1].penalty === winner.penalty &&
       ranked[1].coveredCount === winner.coveredCount &&
       winner.seat.isAi !== ranked[1].seat.isAi;
-    const humanWon = !winner.seat.isAi && !isTie;
+    const humanWon = sync.isOnline ? winner.idx === sync.mySeatIndex : !winner.seat.isAi && !isTie;
 
     if (humanWon) parlorAudio.playWin();
     else if (!isTie) parlorAudio.playLose();
 
-    const p1Penalty = state.penalties[0] ?? 0;
+    const p1Penalty = state.penalties[sync.mySeatIndex] ?? state.penalties[0] ?? 0;
     onComplete({
       outcome: isTie ? 'draw' : humanWon ? 'win' : 'loss',
       score: Math.max(0, 200 - p1Penalty * 3),
@@ -267,11 +288,11 @@ export const SevensGame: React.FC<GameComponentProps> = ({
     [activeSeats, seatCount],
   );
 
-  // AI automation
+  // AI automation (Host-only when online)
   useEffect(() => {
     if (state.finished) return;
     const seat = activeSeats[state.currentSeat];
-    if (!seat || !seat.isAi) return;
+    if (!seat || !sync.shouldRunAi(seat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const hand = state.hands[state.currentSeat];
@@ -281,19 +302,21 @@ export const SevensGame: React.FC<GameComponentProps> = ({
     }, 560);
 
     return () => window.clearTimeout(timer);
-  }, [state.finished, state.currentSeat, state.hands, state.board, state.spadeSevenPlayed, activeSeats, applyCardAction]);
+  }, [state.finished, state.currentSeat, state.hands, state.board, state.spadeSevenPlayed, activeSeats, applyCardAction, sync]);
+  applyCardActionRef.current = applyCardAction;
 
   const viewingSeat = useMemo(() => {
+    if (sync.isOnline) return Math.min(sync.mySeatIndex, activeSeats.length - 1);
     if (!activeSeats[state.currentSeat]?.isAi && state.hands[state.currentSeat]?.length > 0) {
       return state.currentSeat;
     }
     const firstHuman = activeSeats.findIndex((s, idx) => !s.isAi && state.hands[idx]?.length > 0);
     return firstHuman >= 0 ? firstHuman : 0;
-  }, [activeSeats, state.currentSeat, state.hands]);
+  }, [activeSeats, state.currentSeat, state.hands, sync.isOnline, sync.mySeatIndex]);
 
   const isHumanTurn =
     !state.finished &&
-    !activeSeats[state.currentSeat]?.isAi &&
+    sync.canControlSeat(state.currentSeat, activeSeats[state.currentSeat]?.isAi ?? true) &&
     state.currentSeat === viewingSeat;
 
   const currentHand = state.hands[viewingSeat] ?? [];
@@ -311,11 +334,18 @@ export const SevensGame: React.FC<GameComponentProps> = ({
 
   const handleCardClick = (card: PlayingCardModel) => {
     if (!isHumanTurn) return;
-    if (playableIds.has(card.id)) {
-      applyCardAction(viewingSeat, card, 'play');
-    } else if (mustCover) {
-      applyCardAction(viewingSeat, card, 'cover');
+    const mode: 'play' | 'cover' | null = playableIds.has(card.id)
+      ? 'play'
+      : mustCover
+        ? 'cover'
+        : null;
+    if (!mode) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'sevens_move', cardId: card.id, mode, seatIndex: sync.mySeatIndex });
+      return;
     }
+    applyCardAction(viewingSeat, card, mode);
   };
 
   return (

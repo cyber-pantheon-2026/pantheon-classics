@@ -3,6 +3,7 @@ import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayingCard, type PlayingCardModel } from '../../components/PlayingCard';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useHostAuthoritativeSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 import { createStandardDeck, shuffleDeck } from './deckUtils';
 
@@ -148,6 +149,28 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
   const activeSeats = useMemo(() => seats.slice(0, 4), [seats]);
   const [state, setState] = useState<BlackjackState>(() => createInitialState(activeSeats));
   const completedRef = useRef(false);
+  const setBetHostRef = useRef<(seatIdx: number, amount: number) => void>(() => {});
+  const dealHostRef = useRef<() => void>(() => {});
+  const applyActionHostRef = useRef<(seatIdx: number, action: 'hit' | 'stand' | 'double') => void>(() => {});
+  const nextRoundHostRef = useRef<() => void>(() => {});
+
+  const sync = useHostAuthoritativeSync<BlackjackState>({
+    gameId: 'blackjack',
+    state,
+    setState,
+    onHostAction: (payload, env) => {
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (payload.kind === 'bet' && seatIdx >= 0 && typeof payload.amount === 'number') {
+        setBetHostRef.current(seatIdx, payload.amount);
+      } else if (payload.kind === 'deal') {
+        dealHostRef.current();
+      } else if (payload.kind === 'bj_action' && seatIdx >= 0 && typeof payload.action === 'string') {
+        applyActionHostRef.current(seatIdx, payload.action as 'hit' | 'stand' | 'double');
+      } else if (payload.kind === 'next_round') {
+        nextRoundHostRef.current();
+      }
+    },
+  });
 
   // Report completion once
   useEffect(() => {
@@ -181,14 +204,14 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
 
     const top = ranked[0];
     const isTie = ranked.length > 1 && ranked[1].chips === top.chips && top.seat.isAi !== ranked[1].seat.isAi;
-    const humanWon = !top.seat.isAi && !isTie;
+    const humanWon = sync.isOnline ? top.idx === sync.mySeatIndex : !top.seat.isAi && !isTie;
 
     if (humanWon) parlorAudio.playWin();
     else if (!isTie) parlorAudio.playLose();
 
     onComplete({
       outcome: isTie ? 'draw' : humanWon ? 'win' : 'loss',
-      score: state.seatStates[0]?.chips ?? 0,
+      score: state.seatStates[sync.mySeatIndex]?.chips ?? state.seatStates[0]?.chips ?? 0,
       winnerSeat: top.idx,
       winnerName: top.seat.name,
       summary: {
@@ -199,7 +222,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
     });
   }, [state.phase, state.seatStates, activeSeats, onComplete]);
 
-  const setHumanBet = (seatIdx: number, amount: number) => {
+  const setHumanBetLocal = (seatIdx: number, amount: number) => {
     parlorAudio.playUiClick();
     setState((prev) => {
       if (prev.phase !== 'betting') return prev;
@@ -210,8 +233,19 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
       return { ...prev, seatStates: nextSeats };
     });
   };
+  setBetHostRef.current = setHumanBetLocal;
 
-  const handleDeal = () => {
+  const setHumanBet = (seatIdx: number, amount: number) => {
+    if (!sync.canControlSeat(seatIdx, activeSeats[seatIdx]?.isAi ?? true)) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'bet', amount, seatIndex: seatIdx });
+      return;
+    }
+    setHumanBetLocal(seatIdx, amount);
+  };
+
+  const handleDealLocal = () => {
     parlorAudio.playCardFlip();
     setState((prev) => {
       if (prev.phase !== 'betting') return prev;
@@ -278,6 +312,16 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
         },
       };
     });
+  };
+  dealHostRef.current = handleDealLocal;
+
+  const handleDeal = () => {
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'deal' });
+      return;
+    }
+    handleDealLocal();
   };
 
   const applyAction = useCallback(
@@ -373,11 +417,11 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
     [activeSeats],
   );
 
-  // AI player turn automation
+  // AI player turn automation (Host-only when online)
   useEffect(() => {
     if (state.phase !== 'playing') return;
     const seat = activeSeats[state.turnSeat];
-    if (!seat || !seat.isAi) return;
+    if (!seat || !sync.shouldRunAi(seat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const seatState = state.seatStates[state.turnSeat];
@@ -387,11 +431,13 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
     }, 620);
 
     return () => window.clearTimeout(timer);
-  }, [state.phase, state.turnSeat, state.seatStates, state.dealerHand, activeSeats, applyAction]);
+  }, [state.phase, state.turnSeat, state.seatStates, state.dealerHand, activeSeats, applyAction, sync]);
+  applyActionHostRef.current = applyAction;
 
-  // Dealer turn & settlement automation
+  // Dealer turn & settlement automation (Host-only when online)
   useEffect(() => {
     if (state.phase !== 'dealer') return;
+    if (sync.isOnline && !sync.isHost) return;
 
     const timer = window.setTimeout(() => {
       setState((prev) => {
@@ -487,7 +533,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
     return () => window.clearTimeout(timer);
   }, [state.phase, state.dealerHand]);
 
-  const handleNextRound = () => {
+  const handleNextRoundLocal = () => {
     parlorAudio.playUiClick();
     setState((prev) => {
       if (prev.phase !== 'round_over') return prev;
@@ -515,10 +561,31 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
       };
     });
   };
+  nextRoundHostRef.current = handleNextRoundLocal;
+
+  const handleNextRound = () => {
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'next_round' });
+      return;
+    }
+    handleNextRoundLocal();
+  };
+
+  const dispatchBjAction = (action: 'hit' | 'stand' | 'double') => {
+    if (!activeHumanTurn) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'bj_action', action, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    applyAction(state.turnSeat, action);
+  };
 
   const dealerEval = evalBlackjackHand(state.dealerHand);
   const activeHumanTurn =
-    state.phase === 'playing' && !activeSeats[state.turnSeat]?.isAi;
+    state.phase === 'playing' &&
+    sync.canControlSeat(state.turnSeat, activeSeats[state.turnSeat]?.isAi ?? true);
   const activeTurnSeatState = state.seatStates[state.turnSeat];
   const canDoubleNow =
     activeHumanTurn &&
@@ -683,7 +750,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minHeight: 80, alignItems: 'center', justifyContent: 'center' }}>
                 {st.hand.length > 0 ? (
                   st.hand.map((card) => <PlayingCard key={card.id} card={card} size="sm" />)
-                ) : state.phase === 'betting' && !seat.isAi && st.chips > 0 ? (
+                ) : state.phase === 'betting' && sync.canControlSeat(idx, seat.isAi) && st.chips > 0 ? (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {BET_PRESETS.map((amt) => (
                       <button
@@ -740,7 +807,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
               type="button"
               className="pc-btn pc-btn--gold"
               disabled={!activeHumanTurn}
-              onClick={() => applyAction(state.turnSeat, 'hit')}
+              onClick={() => dispatchBjAction('hit')}
             >
               {pick({ 'zh-TW': '要牌 (Hit)', en: 'Hit', ja: 'ヒット' })}
             </button>
@@ -748,7 +815,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
               type="button"
               className="pc-btn"
               disabled={!activeHumanTurn}
-              onClick={() => applyAction(state.turnSeat, 'stand')}
+              onClick={() => dispatchBjAction('stand')}
             >
               {pick({ 'zh-TW': '停牌 (Stand)', en: 'Stand', ja: 'スタンド' })}
             </button>
@@ -756,7 +823,7 @@ export const BlackjackGame: React.FC<GameComponentProps> = ({
               type="button"
               className="pc-btn pc-btn--active"
               disabled={!canDoubleNow}
-              onClick={() => applyAction(state.turnSeat, 'double')}
+              onClick={() => dispatchBjAction('double')}
             >
               {pick({ 'zh-TW': '加倍 (Double Down)', en: 'Double Down', ja: 'ダブルダウン' })}
             </button>

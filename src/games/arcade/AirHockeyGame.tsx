@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, PartySeat } from '../../types/classics';
 
@@ -130,6 +131,84 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
   const [scores, setScores] = useState<[number, number]>([0, 0]);
   const [winnerIdx, setWinnerIdx] = useState<number | null>(null);
 
+  const lastNetEmitRef = useRef<number>(0);
+  const remoteSnapshotRef = useRef<{
+    puckX: number;
+    puckY: number;
+    p1X: number;
+    p1Y: number;
+    p2X: number;
+    p2Y: number;
+    scores: [number, number];
+    pauseTimer: number;
+    flashText: string;
+    flashColor: string;
+    flashAlpha: number;
+    finished: boolean;
+  } | null>(null);
+
+  const sync = useOnlineGameSync({
+    gameId: 'air_hockey',
+    onRemoteAction: (payload) => {
+      if (!sync.isHost) return;
+      if (payload.kind === 'paddle' && typeof payload.x === 'number' && typeof payload.y === 'number') {
+        const st = stateRef.current;
+        st.p2TargetX = clamp(payload.x, WALL + MALLET_R, W - WALL - MALLET_R);
+        st.p2TargetY = clamp(payload.y, WALL + MALLET_R, H / 2 - MALLET_R);
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      if (typeof payload.puckX !== 'number' || typeof payload.puckY !== 'number') return;
+      const nextScores: [number, number] = Array.isArray(payload.scores) && payload.scores.length === 2
+        ? [Number(payload.scores[0]), Number(payload.scores[1])]
+        : [stateRef.current.scores[0], stateRef.current.scores[1]];
+
+      remoteSnapshotRef.current = {
+        puckX: payload.puckX,
+        puckY: payload.puckY,
+        p1X: typeof payload.p1X === 'number' ? payload.p1X : stateRef.current.p1X,
+        p1Y: typeof payload.p1Y === 'number' ? payload.p1Y : stateRef.current.p1Y,
+        p2X: typeof payload.p2X === 'number' ? payload.p2X : stateRef.current.p2X,
+        p2Y: typeof payload.p2Y === 'number' ? payload.p2Y : stateRef.current.p2Y,
+        scores: nextScores,
+        pauseTimer: typeof payload.pauseTimer === 'number' ? payload.pauseTimer : 0,
+        flashText: typeof payload.flashText === 'string' ? payload.flashText : '',
+        flashColor: typeof payload.flashColor === 'string' ? payload.flashColor : '#fae3aa',
+        flashAlpha: typeof payload.flashAlpha === 'number' ? payload.flashAlpha : 0,
+        finished: Boolean(payload.finished),
+      };
+
+      const st = stateRef.current;
+      if (nextScores[0] !== st.scores[0] || nextScores[1] !== st.scores[1]) {
+        st.scores = [nextScores[0], nextScores[1]];
+        setScores([nextScores[0], nextScores[1]]);
+        parlorAudio.playAlert();
+      }
+      if (payload.finished && !completedRef.current) {
+        completedRef.current = true;
+        st.finished = true;
+        const winner: 0 | 1 = nextScores[0] >= nextScores[1] ? 0 : 1;
+        setWinnerIdx(winner);
+        const winnerSeat = winner === 0 ? p1Seat : p2Seat;
+        const didWin = winner === sync.mySeatIndex;
+        if (didWin) parlorAudio.playWin();
+        else parlorAudio.playLose();
+        onComplete({
+          outcome: didWin ? 'win' : 'loss',
+          score: nextScores[sync.mySeatIndex] * 100,
+          winnerSeat: winnerSeat.seatIndex,
+          winnerName: winnerSeat.name,
+          summary: {
+            'zh-TW': `${winnerSeat.name} 以 ${nextScores[0]} : ${nextScores[1]} 贏得星光空氣曲棍球對決！`,
+            en: `${winnerSeat.name} wins the Astral Air Hockey match ${nextScores[0]}–${nextScores[1]}!`,
+            ja: `${winnerSeat.name} が ${nextScores[0]} - ${nextScores[1]} でエアホッケー勝利！`,
+          },
+        });
+      }
+    },
+  });
+
   const spawnSparks = useCallback((x: number, y: number, color: string, count = 12) => {
     const st = stateRef.current;
     for (let i = 0; i < count; i++) {
@@ -198,7 +277,13 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
     if (!pos) return;
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    const half: 0 | 1 = !p2Seat.isAi && pos.y < H / 2 ? 1 : 0;
+    const half: 0 | 1 = sync.isOnline
+      ? sync.mySeatIndex === 1
+        ? 1
+        : 0
+      : !p2Seat.isAi && pos.y < H / 2
+        ? 1
+        : 0;
     pointersRef.current.set(e.pointerId, { half });
     const st = stateRef.current;
     if (half === 0) {
@@ -227,10 +312,15 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
       return;
     }
 
-    // Desktop hover tracking for P1 (seamless arcade feel)
-    if (e.pointerType === 'mouse' && (p2Seat.isAi || pos.y >= H / 2 - 20)) {
-      st.p1TargetX = clamp(pos.x, WALL + MALLET_R, W - WALL - MALLET_R);
-      st.p1TargetY = clamp(pos.y, H / 2 + MALLET_R, H - WALL - MALLET_R);
+    // Desktop hover tracking (online Guest controls P2 top half; Host/Solo controls P1 bottom half)
+    if (e.pointerType === 'mouse') {
+      if (sync.isOnline && sync.mySeatIndex === 1) {
+        st.p2TargetX = clamp(pos.x, WALL + MALLET_R, W - WALL - MALLET_R);
+        st.p2TargetY = clamp(pos.y, WALL + MALLET_R, H / 2 - MALLET_R);
+      } else if (sync.isOnline || p2Seat.isAi || pos.y >= H / 2 - 20) {
+        st.p1TargetX = clamp(pos.x, WALL + MALLET_R, W - WALL - MALLET_R);
+        st.p1TargetY = clamp(pos.y, H / 2 + MALLET_R, H - WALL - MALLET_R);
+      }
     }
   };
 
@@ -250,11 +340,28 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
       setWinnerIdx(winner);
 
       const winnerSeat = winner === 0 ? p1Seat : p2Seat;
-      const humanWon = !winnerSeat.isAi;
+      const humanWon = sync.isOnline ? winner === sync.mySeatIndex : !winnerSeat.isAi;
       if (humanWon) {
         parlorAudio.playWin();
       } else {
         parlorAudio.playLose();
+      }
+
+      if (sync.isOnline && sync.isHost) {
+        sync.sendGameBoardSync({
+          puckX: st.puckX,
+          puckY: st.puckY,
+          p1X: st.p1X,
+          p1Y: st.p1Y,
+          p2X: st.p2X,
+          p2Y: st.p2Y,
+          scores: st.scores,
+          pauseTimer: st.pauseTimer,
+          flashText: st.flashText,
+          flashColor: st.flashColor,
+          flashAlpha: st.flashAlpha,
+          finished: true,
+        });
       }
 
       onComplete({
@@ -748,14 +855,72 @@ export const AirHockeyGame: React.FC<GameComponentProps> = ({
     const loop = (now: number) => {
       const dt = Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-      stepPhysics(dt);
+
+      if (sync.isOnline && !sync.isHost) {
+        // Online Guest (P2): keyboard fallback + smooth interpolation from Host 25Hz snapshots + 25Hz paddle emit
+        const st = stateRef.current;
+        const keys = keysRef.current;
+        const kbSpeed = 620;
+        if (keys.has('a') || keys.has('arrowleft')) st.p2TargetX -= kbSpeed * dt;
+        if (keys.has('d') || keys.has('arrowright')) st.p2TargetX += kbSpeed * dt;
+        if (keys.has('w') || keys.has('arrowup')) st.p2TargetY -= kbSpeed * dt;
+        if (keys.has('s') || keys.has('arrowdown')) st.p2TargetY += kbSpeed * dt;
+        st.p2TargetX = clamp(st.p2TargetX, WALL + MALLET_R, W - WALL - MALLET_R);
+        st.p2TargetY = clamp(st.p2TargetY, WALL + MALLET_R, H / 2 - MALLET_R);
+
+        // Responsive local prediction for Guest's own paddle
+        st.p2X += (st.p2TargetX - st.p2X) * Math.min(1, dt * 24);
+        st.p2Y += (st.p2TargetY - st.p2Y) * Math.min(1, dt * 24);
+
+        const snap = remoteSnapshotRef.current;
+        if (snap) {
+          const lerp = Math.min(1, dt * 22);
+          st.puckX += (snap.puckX - st.puckX) * lerp;
+          st.puckY += (snap.puckY - st.puckY) * lerp;
+          st.p1X += (snap.p1X - st.p1X) * lerp;
+          st.p1Y += (snap.p1Y - st.p1Y) * lerp;
+          st.flashText = snap.flashText;
+          st.flashColor = snap.flashColor;
+          st.flashAlpha = snap.flashAlpha;
+          st.trail.push({ x: st.puckX, y: st.puckY });
+          if (st.trail.length > 15) st.trail.shift();
+        }
+
+        if (now - lastNetEmitRef.current >= 40) {
+          lastNetEmitRef.current = now;
+          sync.sendGameAction({ kind: 'paddle', x: Math.round(st.p2TargetX), y: Math.round(st.p2TargetY) });
+        }
+      } else {
+        stepPhysics(dt);
+
+        // Online Host (P1): broadcast authoritative 25Hz physics state
+        if (sync.isOnline && sync.isHost && now - lastNetEmitRef.current >= 40) {
+          lastNetEmitRef.current = now;
+          const st = stateRef.current;
+          sync.sendGameBoardSync({
+            puckX: Math.round(st.puckX * 10) / 10,
+            puckY: Math.round(st.puckY * 10) / 10,
+            p1X: Math.round(st.p1X * 10) / 10,
+            p1Y: Math.round(st.p1Y * 10) / 10,
+            p2X: Math.round(st.p2X * 10) / 10,
+            p2Y: Math.round(st.p2Y * 10) / 10,
+            scores: st.scores,
+            pauseTimer: st.pauseTimer,
+            flashText: st.flashText,
+            flashColor: st.flashColor,
+            flashAlpha: st.flashAlpha,
+            finished: st.finished,
+          });
+        }
+      }
+
       drawRink();
       rafId = requestAnimationFrame(loop);
     };
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [onComplete, p1Seat, p2Seat, spawnSparks]);
+  }, [onComplete, p1Seat, p2Seat, spawnSparks, sync]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, width: '100%' }}>

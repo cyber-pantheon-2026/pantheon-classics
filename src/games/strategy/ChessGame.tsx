@@ -4,6 +4,7 @@ import { Undo2 } from 'lucide-react';
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps } from '../../types/classics';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -212,6 +213,37 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
   const [aiThinking, setAiThinking] = useState(false);
 
   const completedRef = useRef(false);
+  const executeMoveRef = useRef<(from: Square, to: Square, promotion?: PieceSymbol, isRemote?: boolean) => void>(() => {});
+
+  const sync = useOnlineGameSync({
+    gameId: 'chess',
+    onRemoteAction: (payload) => {
+      if (payload.kind === 'move' && typeof payload.from === 'string' && typeof payload.to === 'string') {
+        executeMoveRef.current(
+          payload.from as Square,
+          payload.to as Square,
+          typeof payload.promotion === 'string' ? (payload.promotion as PieceSymbol) : undefined,
+          true,
+        );
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (typeof payload.fen === 'string' && payload.fen !== chessRef.current.fen()) {
+        try {
+          chessRef.current.load(payload.fen);
+          if (payload.lastMove && typeof payload.lastMove === 'object') {
+            const lm = payload.lastMove as { from?: Square; to?: Square };
+            if (lm.from && lm.to) setLastMove({ from: lm.from, to: lm.to });
+          }
+          setSelectedSquare(null);
+          setPendingPromo(null);
+          setVersion((v) => v + 1);
+        } catch {
+          // Ignore malformed FEN
+        }
+      }
+    },
+  });
 
   const chess = chessRef.current;
   const seat0 = seats[0]; // White
@@ -219,6 +251,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
   const turnColor: Color = chess.turn();
   const turnSeatIndex: 0 | 1 = turnColor === 'w' ? 0 : 1;
   const activeSeat = turnSeatIndex === 0 ? seat0 : seat1;
+  const canInteract = !chess.isGameOver() && !pendingPromo && sync.canControlSeat(turnSeatIndex, activeSeat.isAi);
   const gameOver = chess.isGameOver();
   const inCheck = chess.inCheck();
 
@@ -228,7 +261,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
   // Compute legal moves for selected square
   const legalTargets = useMemo(() => {
     const map = new Map<Square, Move[]>();
-    if (!selectedSquare || gameOver || activeSeat.isAi) return map;
+    if (!selectedSquare || !canInteract) return map;
     const moves = chess.moves({ square: selectedSquare, verbose: true });
     for (const m of moves) {
       const existing = map.get(m.to) ?? [];
@@ -237,7 +270,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSquare, gameOver, activeSeat.isAi, sanHistory.length]);
+  }, [selectedSquare, canInteract, sanHistory.length]);
 
   // Locate checked King square for crimson glow
   const checkedKingSquare = useMemo<Square | null>(() => {
@@ -262,8 +295,9 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
       const winnerColor: Color = c.turn() === 'w' ? 'b' : 'w';
       const winnerSeat = winnerColor === 'w' ? 0 : 1;
       const winner = winnerSeat === 0 ? seat0 : seat1;
+      const didWin = sync.isOnline ? winnerSeat === sync.mySeatIndex : !winner.isAi;
       onComplete({
-        outcome: winner.isAi ? 'loss' : 'win',
+        outcome: didWin ? 'win' : 'loss',
         winnerSeat,
         winnerName: winner.name,
         score: Math.max(100, 400 - c.history().length * 2),
@@ -308,11 +342,12 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
   }, [onComplete, seat0, seat1]);
 
   const executeMove = useCallback(
-    (from: Square, to: Square, promotion?: PieceSymbol) => {
+    (from: Square, to: Square, promotion?: PieceSymbol, isRemote = false) => {
       try {
         const move = chessRef.current.move({ from, to, promotion });
         if (!move) return;
-        setLastMove({ from: move.from, to: move.to });
+        const lm = { from: move.from, to: move.to };
+        setLastMove(lm);
         setSelectedSquare(null);
         setPendingPromo(null);
         if (chessRef.current.inCheck()) {
@@ -322,16 +357,25 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
         }
         setVersion((v) => v + 1);
         checkGameCompletion();
+        if (sync.isOnline) {
+          if (!isRemote) {
+            sync.sendGameAction({ kind: 'move', from: move.from, to: move.to, promotion: move.promotion });
+          }
+          if (sync.isHost) {
+            sync.sendGameBoardSync({ fen: chessRef.current.fen(), lastMove: lm });
+          }
+        }
       } catch {
         // Ignore illegal move
       }
     },
-    [checkGameCompletion],
+    [checkGameCompletion, sync],
   );
+  executeMoveRef.current = executeMove;
 
-  // Trigger AI asynchronously so UI never freezes
+  // Trigger AI asynchronously so UI never freezes (Host-only when online)
   useEffect(() => {
-    if (gameOver || pendingPromo || !activeSeat?.isAi) {
+    if (gameOver || pendingPromo || !sync.shouldRunAi(activeSeat?.isAi ?? false)) {
       setAiThinking(false);
       return;
     }
@@ -348,10 +392,10 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
     }, 340);
 
     return () => window.clearTimeout(timer);
-  }, [activeSeat?.isAi, executeMove, gameOver, pendingPromo, sanHistory.length]);
+  }, [activeSeat?.isAi, executeMove, gameOver, pendingPromo, sanHistory.length, sync]);
 
   const handleSquareClick = (sq: Square) => {
-    if (gameOver || activeSeat.isAi || pendingPromo) return;
+    if (!canInteract) return;
 
     // If clicking a legal target of the currently selected piece
     if (selectedSquare && legalTargets.has(sq)) {
@@ -457,7 +501,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
             type="button"
             className="pc-btn pc-btn--sm"
             onClick={handleUndo}
-            disabled={gameOver || aiThinking || Boolean(pendingPromo) || sanHistory.length === 0}
+            disabled={sync.isOnline || gameOver || aiThinking || Boolean(pendingPromo) || sanHistory.length === 0}
           >
             <Undo2 size={14} />
             {pick({ 'zh-TW': '悔棋', en: 'Undo', ja: '待った' })}
@@ -533,7 +577,7 @@ export const ChessGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =
                     alignItems: 'center',
                     justifyContent: 'center',
                     padding: 0,
-                    cursor: !gameOver && !activeSeat.isAi ? 'pointer' : 'default',
+                    cursor: canInteract ? 'pointer' : 'default',
                     boxShadow: isSelected ? 'inset 0 0 0 2.5px #fff5cf' : undefined,
                   }}
                 >

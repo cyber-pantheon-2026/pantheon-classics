@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps } from '../../types/classics';
 
 const SIZE = 8;
@@ -237,11 +238,43 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
   const [aiThinking, setAiThinking] = useState(false);
 
   const completedRef = useRef(false);
+  const commitMoveRef = useRef<(r: number, c: number, flips: [number, number][], isRemote?: boolean) => void>(() => {});
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  const activeDiscRef = useRef<1 | 2>(1);
+
+  const sync = useOnlineGameSync({
+    gameId: 'reversi',
+    onRemoteAction: (payload) => {
+      if (payload.kind === 'move' && typeof payload.row === 'number' && typeof payload.col === 'number') {
+        const flips = getFlips(boardRef.current, payload.row, payload.col, activeDiscRef.current);
+        if (flips.length > 0) {
+          commitMoveRef.current(payload.row, payload.col, flips, true);
+        }
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (Array.isArray(payload.board)) {
+        setBoard(payload.board as Disc[][]);
+        if (payload.turn === 0 || payload.turn === 1) setTurn(payload.turn);
+        if (typeof payload.lastPlaced === 'string' || payload.lastPlaced === null) {
+          setLastPlaced(payload.lastPlaced as string | null);
+        }
+        if (Array.isArray(payload.flipped)) {
+          setFlippedSet(new Set(payload.flipped as string[]));
+          setFlipSeq((s) => s + 1);
+        }
+        if (typeof payload.gameOver === 'boolean') setGameOver(payload.gameOver);
+      }
+    },
+  });
 
   const seat0 = seats[0];
   const seat1 = seats[1] ?? seats[0];
   const activeSeat = turn === 0 ? seat0 : seat1;
   const activeDisc: 1 | 2 = turn === 0 ? 1 : 2;
+  activeDiscRef.current = activeDisc;
+  const canInteract = !gameOver && sync.canControlSeat(turn, activeSeat.isAi);
 
   const counts = useMemo(() => countDiscs(board), [board]);
   const legalMoves = useMemo(() => (gameOver ? new Map() : getLegalMoves(board, activeDisc)), [activeDisc, board, gameOver]);
@@ -265,8 +298,9 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
       } else {
         const winnerSeat = c.black > c.white ? 0 : 1;
         const winner = winnerSeat === 0 ? seat0 : seat1;
+        const didWin = sync.isOnline ? winnerSeat === sync.mySeatIndex : !winner.isAi;
         onComplete({
-          outcome: winner.isAi ? 'loss' : 'win',
+          outcome: didWin ? 'win' : 'loss',
           winnerSeat,
           winnerName: winner.name,
           score: Math.max(c.black, c.white),
@@ -282,20 +316,40 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
   );
 
   const commitMove = useCallback(
-    (r: number, c: number, flips: [number, number][]) => {
+    (r: number, c: number, flips: [number, number][], isRemote = false) => {
       if (gameOver) return;
       const nextBoard = applyMove(board, r, c, activeDisc, flips);
+      const placedKey = `${r},${c}`;
+      const flipKeys = flips.map(([fr, fc]) => `${fr},${fc}`);
       parlorAudio.playWoodPiece();
 
       setBoard(nextBoard);
-      setLastPlaced(`${r},${c}`);
-      setFlippedSet(new Set(flips.map(([fr, fc]) => `${fr},${fc}`)));
+      setLastPlaced(placedKey);
+      setFlippedSet(new Set(flipKeys));
       setFlipSeq((s) => s + 1);
       setSkipNotice(null);
 
       const nextTurn: 0 | 1 = turn === 0 ? 1 : 0;
       const nextDisc: 1 | 2 = nextTurn === 0 ? 1 : 2;
       const nextMoves = getLegalMoves(nextBoard, nextDisc);
+      const sameMoves = nextMoves.size === 0 ? getLegalMoves(nextBoard, activeDisc) : new Map();
+      const willEnd = nextMoves.size === 0 && sameMoves.size === 0;
+      const resolvedTurn: 0 | 1 = nextMoves.size > 0 ? nextTurn : turn;
+
+      if (sync.isOnline) {
+        if (!isRemote) {
+          sync.sendGameAction({ kind: 'move', row: r, col: c });
+        }
+        if (sync.isHost) {
+          sync.sendGameBoardSync({
+            board: nextBoard,
+            turn: resolvedTurn,
+            lastPlaced: placedKey,
+            flipped: flipKeys,
+            gameOver: willEnd,
+          });
+        }
+      }
 
       if (nextMoves.size > 0) {
         setTurn(nextTurn);
@@ -303,7 +357,6 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
       }
 
       // Opponent has no moves — check if current player still has moves
-      const sameMoves = getLegalMoves(nextBoard, activeDisc);
       if (sameMoves.size > 0) {
         const skippedSeat = nextTurn === 0 ? seat0 : seat1;
         setSkipNotice(
@@ -320,12 +373,13 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
       // Neither player can move -> end match
       finishGame(nextBoard);
     },
-    [activeDisc, board, finishGame, gameOver, pick, seat0, seat1, turn],
+    [activeDisc, board, finishGame, gameOver, pick, seat0, seat1, sync, turn],
   );
+  commitMoveRef.current = commitMove;
 
-  // AI Turn Effect
+  // AI Turn Effect (Host-only when online)
   useEffect(() => {
-    if (gameOver || !activeSeat?.isAi) {
+    if (gameOver || !sync.shouldRunAi(activeSeat?.isAi ?? false)) {
       setAiThinking(false);
       return;
     }
@@ -341,7 +395,7 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
     }, 420);
 
     return () => window.clearTimeout(timer);
-  }, [activeDisc, activeSeat?.isAi, board, commitMove, finishGame, flipSeq, gameOver, turn]);
+  }, [activeDisc, activeSeat?.isAi, board, commitMove, finishGame, flipSeq, gameOver, sync, turn]);
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
@@ -450,7 +504,7 @@ export const ReversiGame: React.FC<GameComponentProps> = ({ seats, onComplete })
             row.map((cell, c) => {
               const key = `${r},${c}`;
               const flips = legalMoves.get(key) as [number, number][] | undefined;
-              const canClick = !gameOver && !activeSeat.isAi && Boolean(flips);
+              const canClick = canInteract && Boolean(flips);
               const isFlipped = flippedSet.has(key);
               const isLast = lastPlaced === key;
               const isCorner = (r === 0 || r === 7) && (c === 0 || c === 7);

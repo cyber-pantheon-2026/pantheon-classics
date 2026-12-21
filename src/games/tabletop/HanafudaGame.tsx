@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText } from '../../types/classics';
 
 type CardKind = 'bright' | 'animal' | 'ribbon' | 'chaff';
@@ -499,8 +500,119 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
   const [logLine, setLogLine] = useState<string>('');
 
   const completedRef = useRef(false);
+  const playHandRef = useRef<(card: HanafudaCard) => void>(() => {});
+  const pickFieldRef = useRef<(card: HanafudaCard) => void>(() => {});
+  const koiRef = useRef<() => void>(() => {});
+  const stopRef = useRef<() => void>(() => {});
+  const concludeRef = useRef<(winnerIdx: 0 | 1 | 'draw', rawPoints?: number, yakus?: YakuItem[]) => void>(() => {});
+  const snapRef = useRef({
+    hands,
+    field,
+    deck,
+    captured,
+    turn,
+    phase,
+    pendingCard,
+    matchingFieldIds,
+    lastFlipped,
+    lastKoiPoints,
+    calledKoi,
+    logLine,
+  });
+  snapRef.current = {
+    hands,
+    field,
+    deck,
+    captured,
+    turn,
+    phase,
+    pendingCard,
+    matchingFieldIds,
+    lastFlipped,
+    lastKoiPoints,
+    calledKoi,
+    logLine,
+  };
+
+  const sync = useOnlineGameSync({
+    gameId: 'hanafuda',
+    onRemoteAction: (payload, env) => {
+      if (!sync.isHost) return;
+      if (payload.kind === 'request_sync') {
+        sync.sendGameBoardSync({ snap: snapRef.current });
+        return;
+      }
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx !== snapRef.current.turn) return;
+      if (payload.kind === 'play_hand' && typeof payload.cardId === 'string') {
+        const card = snapRef.current.hands[snapRef.current.turn].find((c) => c.id === payload.cardId);
+        if (card) playHandRef.current(card);
+      } else if (payload.kind === 'pick_field' && typeof payload.cardId === 'string') {
+        const card = snapRef.current.field.find((c) => c.id === payload.cardId);
+        if (card) pickFieldRef.current(card);
+      } else if (payload.kind === 'koi_koi') {
+        koiRef.current();
+      } else if (payload.kind === 'stop_win') {
+        stopRef.current();
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      const snap = payload.snap as typeof snapRef.current | undefined;
+      if (!snap) return;
+      setHands(snap.hands);
+      setField(snap.field);
+      setDeck(snap.deck);
+      setCaptured(snap.captured);
+      setTurn(snap.turn);
+      setPhase(snap.phase);
+      setPendingCard(snap.pendingCard);
+      setMatchingFieldIds(snap.matchingFieldIds);
+      setLastFlipped(snap.lastFlipped);
+      setLastKoiPoints(snap.lastKoiPoints);
+      setCalledKoi(snap.calledKoi);
+      setLogLine(snap.logLine);
+      if (snap.phase === 'finished' && !completedRef.current) {
+        const y0 = evaluateHanafudaYaku(snap.captured[0]);
+        const y1 = evaluateHanafudaYaku(snap.captured[1]);
+        if (y0.total === 0 && y1.total === 0) {
+          concludeRef.current('draw');
+        } else {
+          const w: 0 | 1 = snap.turn;
+          const wy = w === 0 ? y0 : y1;
+          concludeRef.current(w, wy.total, wy.yakus);
+        }
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!sync.isOnline || sync.isHost) return;
+    sync.sendGameAction({ kind: 'request_sync' });
+  }, [sync.isHost, sync.isOnline, sync.sendGameAction]);
+
+  useEffect(() => {
+    if (!sync.isOnline || !sync.isHost) return;
+    sync.sendGameBoardSync({
+      snap: {
+        hands,
+        field,
+        deck,
+        captured,
+        turn,
+        phase,
+        pendingCard,
+        matchingFieldIds,
+        lastFlipped,
+        lastKoiPoints,
+        calledKoi,
+        logLine,
+      },
+    });
+  }, [calledKoi, captured, deck, field, hands, lastFlipped, lastKoiPoints, logLine, matchingFieldIds, pendingCard, phase, sync, turn]);
 
   const activeSeat = seatPair[turn];
+  const canActNow = phase !== 'finished' && sync.canControlSeat(turn, activeSeat.isAi);
   const yaku0 = useMemo(() => evaluateHanafudaYaku(captured[0]), [captured]);
   const yaku1 = useMemo(() => evaluateHanafudaYaku(captured[1]), [captured]);
   const activeYaku = turn === 0 ? yaku0 : yaku1;
@@ -538,11 +650,12 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
       const winner = seatPair[winnerIdx];
       const finalPts = computeFinalScore(winnerIdx, rawPoints);
       const yakuNames = yakus.map((y) => pick(y.label)).join('・');
-      if (!winner.isAi) parlorAudio.playWin();
+      const didWin = sync.isOnline ? winnerIdx === sync.mySeatIndex : !winner.isAi;
+      if (didWin) parlorAudio.playWin();
       else parlorAudio.playLose();
 
       onComplete({
-        outcome: !winner.isAi ? 'win' : 'loss',
+        outcome: didWin ? 'win' : 'loss',
         score: finalPts * 100,
         winnerSeat: winner.seatIndex,
         winnerName: winner.name,
@@ -554,8 +667,9 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
         },
       });
     },
-    [computeFinalScore, onComplete, pick, seatPair],
+    [computeFinalScore, onComplete, pick, seatPair, sync.isOnline, sync.mySeatIndex],
   );
+  concludeRef.current = concludeMatch;
 
   const playHandCard = useCallback(
     (card: HanafudaCard) => {
@@ -588,6 +702,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     },
     [activeSeat.name, field, hands, phase, pick, turn],
   );
+  playHandRef.current = playHandCard;
 
   const pickFieldMatch = useCallback(
     (fieldCard: HanafudaCard) => {
@@ -607,10 +722,12 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     },
     [activeSeat.name, matchingFieldIds, pendingCard, phase, pick, turn],
   );
+  pickFieldRef.current = pickFieldMatch;
 
-  // Phase: flip_deck
+  // Phase: flip_deck (Host-only when online)
   useEffect(() => {
     if (phase !== 'flip_deck') return;
+    if (sync.isOnline && !sync.isHost) return;
     const id = window.setTimeout(() => {
       if (deck.length === 0) {
         setPhase('check_yaku');
@@ -643,9 +760,10 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     return () => window.clearTimeout(id);
   }, [deck, field, phase, turn]);
 
-  // Phase: check_yaku
+  // Phase: check_yaku (Host-only when online)
   useEffect(() => {
     if (phase !== 'check_yaku') return;
+    if (sync.isOnline && !sync.isHost) return;
     const id = window.setTimeout(() => {
       const { yakus, total } = evaluateHanafudaYaku(captured[turn]);
       const improved = total > lastKoiPoints[turn];
@@ -693,9 +811,9 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     return () => window.clearTimeout(id);
   }, [activeSeat.isAi, activeSeat.name, captured, concludeMatch, hands, lastKoiPoints, phase, pick, turn]);
 
-  // AI hand selection & field match choice
+  // AI hand selection & field match choice (Host-only when online)
   useEffect(() => {
-    if (!activeSeat.isAi || phase === 'finished' || phase === 'koi_decision') return;
+    if (!sync.shouldRunAi(activeSeat.isAi) || phase === 'finished' || phase === 'koi_decision') return;
 
     if (phase === 'select_hand') {
       const id = window.setTimeout(() => {
@@ -732,7 +850,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     }
   }, [activeSeat.isAi, field, hands, matchingFieldIds, phase, pickFieldMatch, playHandCard, turn]);
 
-  const handleKoiKoi = () => {
+  const handleKoiKoiLocal = () => {
     if (phase !== 'koi_decision') return;
     parlorAudio.playAlert();
     const total = activeYaku.total;
@@ -748,14 +866,60 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
     setTurn(turn === 0 ? 1 : 0);
     setPhase('select_hand');
   };
+  koiRef.current = handleKoiKoiLocal;
 
-  const handleStopWin = () => {
+  const handleStopWinLocal = () => {
     if (phase !== 'koi_decision') return;
     concludeMatch(turn, activeYaku.total, activeYaku.yakus);
   };
+  stopRef.current = handleStopWinLocal;
+
+  const handleKoiKoi = () => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playAlert();
+      sync.sendGameAction({ kind: 'koi_koi', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    handleKoiKoiLocal();
+  };
+
+  const handleStopWin = () => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playWin();
+      sync.sendGameAction({ kind: 'stop_win', seatIndex: sync.mySeatIndex });
+      return;
+    }
+    handleStopWinLocal();
+  };
+
+  const dispatchHandCard = (card: HanafudaCard) => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardSlide();
+      sync.sendGameAction({ kind: 'play_hand', cardId: card.id, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    playHandCard(card);
+  };
+
+  const dispatchFieldMatch = (card: HanafudaCard) => {
+    if (!canActNow) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardSlide();
+      sync.sendGameAction({ kind: 'pick_field', cardId: card.id, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    pickFieldMatch(card);
+  };
 
   const fieldMonths = useMemo(() => new Set(field.map((f) => f.month)), [field]);
-  const visibleHumanIdx: 0 | 1 = activeSeat.isAi ? 0 : turn;
+  const visibleHumanIdx: 0 | 1 = sync.isOnline
+    ? (sync.mySeatIndex === 1 ? 1 : 0)
+    : activeSeat.isAi
+      ? 0
+      : turn;
 
   return (
     <div style={{ width: '100%', maxWidth: 980, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -825,7 +989,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
           {field.map((card) => {
             const isMatchChoice =
               (phase === 'choose_hand_match' || phase === 'choose_flip_match') &&
-              !activeSeat.isAi &&
+              canActNow &&
               matchingFieldIds.includes(card.id);
             return (
               <HanafudaCardView
@@ -833,7 +997,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
                 card={card}
                 size="md"
                 highlight={isMatchChoice ? 'match' : 'none'}
-                onClick={isMatchChoice ? () => pickFieldMatch(card) : undefined}
+                onClick={isMatchChoice ? () => dispatchFieldMatch(card) : undefined}
               />
             );
           })}
@@ -900,7 +1064,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
         {/* Hand Row */}
         <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', justifyContent: 'center' }}>
           {hands[visibleHumanIdx].map((card) => {
-            const canClick = phase === 'select_hand' && !activeSeat.isAi && turn === visibleHumanIdx;
+            const canClick = phase === 'select_hand' && canActNow && turn === visibleHumanIdx;
             const matchesField = fieldMonths.has(card.month);
             return (
               <HanafudaCardView
@@ -908,7 +1072,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
                 card={card}
                 size="md"
                 highlight={canClick && matchesField ? 'playable' : 'none'}
-                onClick={canClick ? () => playHandCard(card) : undefined}
+                onClick={canClick ? () => dispatchHandCard(card) : undefined}
               />
             );
           })}
@@ -930,7 +1094,7 @@ export const HanafudaGame: React.FC<GameComponentProps> = ({ seats, onComplete }
       </div>
 
       {/* Koi-Koi Decision Modal */}
-      {phase === 'koi_decision' && !activeSeat.isAi && (
+      {phase === 'koi_decision' && canActNow && (
         <div className="pc-modal-backdrop">
           <div className="pc-modal-card">
             <div className="pc-modal-head">

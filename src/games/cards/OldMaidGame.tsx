@@ -8,6 +8,7 @@ import {
 } from '../../components/PlayingCard';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useHostAuthoritativeSync } from '../../systems/multiplayer';
 import type { AvatarId, GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 import { createStandardDeck, shuffleDeck } from './deckUtils';
 
@@ -295,6 +296,19 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
   const [state, setState] = useState<OldMaidState>(() => createInitialState(seatCount));
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const completedRef = useRef(false);
+  const performDrawRef = useRef<(drawerIdx: number, cardIndex: number) => void>(() => {});
+
+  const sync = useHostAuthoritativeSync<OldMaidState>({
+    gameId: 'old_maid',
+    state,
+    setState,
+    onHostAction: (payload, env) => {
+      if (payload.kind === 'draw' && typeof payload.cardIndex === 'number') {
+        const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+        if (seatIdx >= 0) performDrawRef.current(seatIdx, payload.cardIndex);
+      }
+    },
+  });
 
   // Per-turn seeded bluff roll so hovering the same card stays consistent during a turn
   const bluffSeed = useMemo(() => {
@@ -320,8 +334,9 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
     const loserIdx =
       state.loserSeat ?? state.hands.findIndex((h) => h.length > 0);
     const loser = activeSeats[loserIdx >= 0 ? loserIdx : 0];
-    const humanLost =
-      humanCount === 1
+    const humanLost = sync.isOnline
+      ? loserIdx === sync.mySeatIndex
+      : humanCount === 1
         ? loserIdx === 0
         : loserIdx >= 0 && !activeSeats[loserIdx]?.isAi;
 
@@ -422,11 +437,11 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
     [activeSeats, seatCount],
   );
 
-  // AI turn automation
+  // AI turn automation (Host-only when online)
   useEffect(() => {
     if (state.finished) return;
     const seat = activeSeats[state.currentSeat];
-    if (!seat || !seat.isAi) return;
+    if (!seat || !sync.shouldRunAi(seat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const donorHand = state.hands[donorSeat];
@@ -436,18 +451,31 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
     }, 640);
 
     return () => window.clearTimeout(timer);
-  }, [state.finished, state.currentSeat, state.hands, donorSeat, activeSeats, performDraw]);
+  }, [state.finished, state.currentSeat, state.hands, donorSeat, activeSeats, performDraw, sync]);
+  performDrawRef.current = performDraw;
 
   const isHumanTurn =
     !state.finished &&
-    !activeSeats[state.currentSeat]?.isAi &&
+    sync.canControlSeat(state.currentSeat, activeSeats[state.currentSeat]?.isAi ?? true) &&
     state.hands[state.currentSeat]?.length > 0;
 
   const viewingSeat = useMemo(() => {
+    if (sync.isOnline) return Math.min(sync.mySeatIndex, activeSeats.length - 1);
     if (isHumanTurn) return state.currentSeat;
     const firstHuman = activeSeats.findIndex((s) => !s.isAi);
     return firstHuman >= 0 ? firstHuman : 0;
-  }, [activeSeats, isHumanTurn, state.currentSeat]);
+  }, [activeSeats, isHumanTurn, state.currentSeat, sync.isOnline, sync.mySeatIndex]);
+
+  const handleUserDraw = (cardIndex: number) => {
+    if (!isHumanTurn) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardFlip();
+      setHoveredIdx(null);
+      sync.sendGameAction({ kind: 'draw', cardIndex, seatIndex: sync.mySeatIndex });
+      return;
+    }
+    performDraw(state.currentSeat, cardIndex);
+  };
 
   // Compute reactive AI girl mood + cheeky voice bubble when hovering donor's cards!
   const hoverReaction: HoverReaction | null = useMemo(() => {
@@ -660,7 +688,7 @@ export const OldMaidGame: React.FC<GameComponentProps> = ({
                     faceDown
                     size="md"
                     playable={hoveredIdx === idx}
-                    onClick={() => performDraw(state.currentSeat, idx)}
+                    onClick={() => handleUserDraw(idx)}
                   />
                 </div>
               ))}

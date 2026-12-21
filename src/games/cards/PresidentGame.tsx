@@ -3,6 +3,7 @@ import { AvatarBadge } from '../../components/AvatarBadge';
 import { PlayingCard, type PlayingCardModel } from '../../components/PlayingCard';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useHostAuthoritativeSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 import { createStandardDeck, presidentRankStrength, shuffleDeck, SUIT_ORDER } from './deckUtils';
 
@@ -216,19 +217,41 @@ export const PresidentGame: React.FC<GameComponentProps> = ({
   const [state, setState] = useState<PresidentState>(() => createInitialState(seatCount));
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const completedRef = useRef(false);
+  const applyPlayRef = useRef<(seatIdx: number, cards: PlayingCardModel[]) => void>(() => {});
+  const applyPassRef = useRef<(seatIdx: number) => void>(() => {});
+  const handsRef = useRef(state.hands);
+  handsRef.current = state.hands;
 
-  // Determine which human hand to show at bottom
+  const sync = useHostAuthoritativeSync<PresidentState>({
+    gameId: 'president',
+    state,
+    setState,
+    onHostAction: (payload, env) => {
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx < 0) return;
+      if (payload.kind === 'play' && Array.isArray(payload.cardIds)) {
+        const idSet = new Set(payload.cardIds as string[]);
+        const cards = (handsRef.current[seatIdx] ?? []).filter((c) => idSet.has(c.id));
+        if (cards.length > 0) applyPlayRef.current(seatIdx, cards);
+      } else if (payload.kind === 'pass') {
+        applyPassRef.current(seatIdx);
+      }
+    },
+  });
+
+  // Determine which human hand to show at bottom (private to each online seat)
   const viewingSeat = useMemo(() => {
+    if (sync.isOnline) return Math.min(sync.mySeatIndex, activeSeats.length - 1);
     if (!activeSeats[state.currentSeat]?.isAi && state.hands[state.currentSeat]?.length > 0) {
       return state.currentSeat;
     }
     const firstActiveHuman = activeSeats.findIndex((s, idx) => !s.isAi && state.hands[idx]?.length > 0);
     return firstActiveHuman >= 0 ? firstActiveHuman : 0;
-  }, [activeSeats, state.currentSeat, state.hands]);
+  }, [activeSeats, state.currentSeat, state.hands, sync.isOnline, sync.mySeatIndex]);
 
   const isHumanTurn =
     !state.finished &&
-    !activeSeats[state.currentSeat]?.isAi &&
+    sync.canControlSeat(state.currentSeat, activeSeats[state.currentSeat]?.isAi ?? true) &&
     state.hands[state.currentSeat]?.length > 0;
 
   // Report completion once
@@ -245,8 +268,9 @@ export const PresidentGame: React.FC<GameComponentProps> = ({
 
     const winnerIdx = fullRanking[0] ?? 0;
     const winner = activeSeats[winnerIdx];
-    const humanRank = fullRanking.indexOf(0);
-    const humanWon = humanCount === 1 ? humanRank === 0 : !winner.isAi;
+    const mySeat = sync.isOnline ? sync.mySeatIndex : 0;
+    const humanRank = fullRanking.indexOf(mySeat);
+    const humanWon = sync.isOnline ? humanRank === 0 : humanCount === 1 ? humanRank === 0 : !winner.isAi;
 
     if (humanWon) {
       parlorAudio.playWin();
@@ -401,11 +425,11 @@ export const PresidentGame: React.FC<GameComponentProps> = ({
     [activeSeats, seatCount],
   );
 
-  // AI turn automation
+  // AI turn automation (Host-only when online)
   useEffect(() => {
     if (state.finished) return;
     const seat = activeSeats[state.currentSeat];
-    if (!seat || !seat.isAi) return;
+    if (!seat || !sync.shouldRunAi(seat.isAi)) return;
 
     const timer = window.setTimeout(() => {
       const hand = state.hands[state.currentSeat];
@@ -419,7 +443,9 @@ export const PresidentGame: React.FC<GameComponentProps> = ({
     }, 620);
 
     return () => window.clearTimeout(timer);
-  }, [state.finished, state.currentSeat, state.hands, state.tablePlay, state.revolution, activeSeats, applyPlay, applyPass]);
+  }, [state.finished, state.currentSeat, state.hands, state.tablePlay, state.revolution, activeSeats, applyPlay, applyPass, sync]);
+  applyPlayRef.current = applyPlay;
+  applyPassRef.current = applyPass;
 
   const currentHand = state.hands[viewingSeat] ?? [];
   const selectedCards = useMemo(
@@ -441,11 +467,27 @@ export const PresidentGame: React.FC<GameComponentProps> = ({
 
   const handlePlaySelected = () => {
     if (!isHumanTurn || !selectionCheck.ok) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playCardSlide();
+      sync.sendGameAction({
+        kind: 'play',
+        cardIds: selectedCards.map((c) => c.id),
+        seatIndex: sync.mySeatIndex,
+      });
+      setSelectedIds([]);
+      return;
+    }
     applyPlay(state.currentSeat, selectedCards);
   };
 
   const handlePass = () => {
     if (!isHumanTurn || !state.tablePlay) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playUiClick();
+      sync.sendGameAction({ kind: 'pass', seatIndex: sync.mySeatIndex });
+      setSelectedIds([]);
+      return;
+    }
     applyPass(state.currentSeat);
   };
 

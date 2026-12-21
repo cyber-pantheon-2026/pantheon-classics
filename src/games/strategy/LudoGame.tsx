@@ -3,6 +3,7 @@ import { Dices } from 'lucide-react';
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps, PartySeat } from '../../types/classics';
 
 // 52-cell clockwise outer track on a 15x15 cross-shaped Ludo board
@@ -249,6 +250,70 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
   const completedRef = useRef(false);
   const rollIntervalRef = useRef<number | null>(null);
   const passTimerRef = useRef<number | null>(null);
+  const performRollRef = useRef<() => void>(() => {});
+  const executeMoveRef = useRef<(tokenIdx: number, rolledValue: number) => void>(() => {});
+  const diceRef = useRef(dice);
+  diceRef.current = dice;
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+
+  const sync = useOnlineGameSync({
+    gameId: 'ludo',
+    onRemoteAction: (payload, env) => {
+      if (!sync.isHost) return;
+      if (env.seatIndex >= 0 && env.seatIndex !== turnRef.current) return;
+      if (payload.kind === 'roll') {
+        performRollRef.current();
+      } else if (payload.kind === 'move' && typeof payload.tokenIdx === 'number') {
+        executeMoveRef.current(payload.tokenIdx, diceRef.current);
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      if (Array.isArray(payload.tokens)) setTokens(payload.tokens as TokensState);
+      if (typeof payload.turn === 'number') setTurn(payload.turn);
+      if (payload.phase === 'roll' || payload.phase === 'move' || payload.phase === 'rolling') {
+        setPhase(payload.phase);
+      }
+      if (typeof payload.dice === 'number') setDice(payload.dice);
+      if (typeof payload.winnerSeat === 'number' || payload.winnerSeat === null) {
+        setWinnerSeat(payload.winnerSeat as number | null);
+      }
+      if (Array.isArray(payload.actionLog)) setActionLog(payload.actionLog as string[]);
+    },
+  });
+
+  // Host broadcasts authoritative Ludo state on every state change
+  useEffect(() => {
+    if (!sync.isOnline || !sync.isHost) return;
+    sync.sendGameBoardSync({
+      tokens,
+      turn,
+      phase,
+      dice,
+      winnerSeat,
+      actionLog,
+    });
+  }, [actionLog, dice, phase, sync, tokens, turn, winnerSeat]);
+
+  // Trigger completion cleanly on Guest when synced winnerSeat arrives
+  useEffect(() => {
+    if (winnerSeat === null || completedRef.current) return;
+    completedRef.current = true;
+    const winSeat = fourSeats[winnerSeat];
+    const didWin = sync.isOnline ? winnerSeat === sync.mySeatIndex : !winSeat.isAi;
+    onComplete({
+      outcome: didWin ? 'win' : 'loss',
+      winnerSeat,
+      winnerName: winSeat.name,
+      score: 400,
+      summary: {
+        'zh-TW': `${winSeat.name} 率先讓 4 枚棋子抵達中央星域獲勝！`,
+        en: `${winSeat.name} won Astral Ludo with all 4 tokens home!`,
+        ja: `${winSeat.name} が4コマすべてゴールして勝利！`,
+      },
+    });
+  }, [fourSeats, onComplete, sync.isOnline, sync.mySeatIndex, winnerSeat]);
 
   useEffect(() => {
     return () => {
@@ -319,8 +384,9 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
         );
         if (!completedRef.current) {
           completedRef.current = true;
+          const didWin = sync.isOnline ? turn === sync.mySeatIndex : !curSeat.isAi;
           onComplete({
-            outcome: curSeat.isAi ? 'loss' : 'win',
+            outcome: didWin ? 'win' : 'loss',
             winnerSeat: turn,
             winnerName: curSeat.name,
             score: 400,
@@ -387,7 +453,33 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
         setTurnTick((t) => t + 1);
       }
     },
-    [fourSeats, gameOver, onComplete, pick, pushLog, tokens, turn],
+    [fourSeats, gameOver, onComplete, pick, pushLog, sync.isOnline, sync.mySeatIndex, tokens, turn],
+  );
+  executeMoveRef.current = executeTokenMove;
+
+  const handleUserRoll = useCallback(() => {
+    if (gameOver || phase !== 'roll') return;
+    if (!sync.canControlSeat(turn, activeSeat.isAi)) return;
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playDiceRoll();
+      sync.sendGameAction({ kind: 'roll' });
+      return;
+    }
+    performRollRef.current();
+  }, [activeSeat.isAi, gameOver, phase, sync, turn]);
+
+  const handleUserTokenMove = useCallback(
+    (tokenIdx: number) => {
+      if (gameOver || phase !== 'move') return;
+      if (!sync.canControlSeat(turn, activeSeat.isAi)) return;
+      if (sync.isOnline && !sync.isHost) {
+        parlorAudio.playUiClick();
+        sync.sendGameAction({ kind: 'move', tokenIdx });
+        return;
+      }
+      executeTokenMove(tokenIdx, dice);
+    },
+    [activeSeat.isAi, dice, executeTokenMove, gameOver, phase, sync, turn],
   );
 
   const performRoll = useCallback(() => {
@@ -429,10 +521,11 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
       }
     }, 55);
   }, [fourSeats, gameOver, phase, pick, pushLog, tokens, turn]);
+  performRollRef.current = performRoll;
 
-  // AI Turn Controller (450ms pacing)
+  // AI Turn Controller (Host-only when online; 450ms pacing)
   useEffect(() => {
-    if (gameOver || !activeSeat.isAi) return;
+    if (gameOver || !sync.shouldRunAi(activeSeat.isAi)) return;
 
     if (phase === 'roll') {
       const timer = window.setTimeout(() => {
@@ -487,7 +580,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
 
         const clickable =
           !gameOver &&
-          !activeSeat.isAi &&
+          sync.canControlSeat(turn, activeSeat.isAi) &&
           phase === 'move' &&
           s === turn &&
           movableIndices.includes(i);
@@ -518,7 +611,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
         compact: group.length > 1,
       };
     });
-  }, [activeSeat.isAi, gameOver, movableIndices, phase, tokens, turn]);
+  }, [activeSeat.isAi, gameOver, movableIndices, phase, sync, tokens, turn]);
 
   // Quick lookup for home column color & safe star track cells
   const cellMetaMap = useMemo(() => {
@@ -585,15 +678,17 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
           <button
             type="button"
             className="pc-btn pc-btn--gold"
-            disabled={gameOver || activeSeat.isAi || phase !== 'roll'}
-            onClick={performRoll}
+            disabled={gameOver || !sync.canControlSeat(turn, activeSeat.isAi) || phase !== 'roll'}
+            onClick={handleUserRoll}
             style={{ minWidth: 112 }}
           >
             <Dices size={16} />
-            {phase === 'move' && !activeSeat.isAi
+            {phase === 'move' && sync.canControlSeat(turn, activeSeat.isAi)
               ? pick({ 'zh-TW': '請選棋子', en: 'Pick Token', ja: 'コマ選択' })
-              : activeSeat.isAi
-                ? pick({ 'zh-TW': 'AI 回合', en: 'AI Turn', ja: 'AI の番' })
+              : !sync.canControlSeat(turn, activeSeat.isAi)
+                ? activeSeat.isAi
+                  ? pick({ 'zh-TW': 'AI 回合', en: 'AI Turn', ja: 'AI の番' })
+                  : pick({ 'zh-TW': '對手回合', en: 'Waiting…', ja: '待機中…' })
                 : pick({ 'zh-TW': '擲骰子', en: 'Roll Die', ja: 'サイコロ' })}
           </button>
         </div>
@@ -780,7 +875,7 @@ export const LudoGame: React.FC<GameComponentProps> = ({ seats, onComplete }) =>
                   key={`${tok.seat}-${tok.idx}`}
                   type="button"
                   disabled={!tok.clickable}
-                  onClick={() => tok.clickable && executeTokenMove(tok.idx, dice)}
+                  onClick={() => tok.clickable && handleUserTokenMove(tok.idx)}
                   aria-label={`${fourSeats[tok.seat].name} token ${tok.idx + 1}`}
                   style={{
                     position: 'absolute',

@@ -1,4 +1,6 @@
 import type { AvatarDef, AvatarId, GameMeta, PartySeat } from '../types/classics';
+import type { OnlineRoomState, SeatProfileOverride } from '../systems/multiplayer';
+import { sanitizeAvatarId } from '../systems/multiplayer';
 
 export const AVATAR_LIST: readonly AvatarDef[] = [
   {
@@ -109,6 +111,63 @@ export function buildMatchSeats(
       name: defaultLabel,
       avatarId,
       isAi,
+      mood: 'neutral',
+    });
+  }
+
+  return seats;
+}
+
+/**
+ * Builds live online match seats directly from an active multiplayer room:
+ * - Connected human seats have `isAi: false`.
+ * - Empty or disconnected seats automatically become `isAi: true` with distinct AI Girls
+ *   so mid-match disconnects get instant AI takeover!
+ */
+export function buildOnlineMatchSeats(
+  game: GameMeta,
+  room: OnlineRoomState,
+  fallbackAvatars: [AvatarId, AvatarId, AvatarId, AvatarId],
+  locale: 'zh-TW' | 'en' | 'ja',
+  seatOverrides: Record<number, SeatProfileOverride> = {},
+): PartySeat[] {
+  const targetCount = game.autoFillTo4
+    ? 4
+    : game.maxPlayers === 1
+      ? 1
+      : game.maxPlayers === 2
+        ? 2
+        : Math.max(game.minPlayers, Math.min(game.maxPlayers, Math.max(2, room.maxSeats || 4)));
+
+  const usedAvatars = new Set<AvatarId>();
+  const seatByIndex = new Map(room.seats.map((s) => [s.seatIndex, s]));
+  const seats: PartySeat[] = [];
+
+  for (let i = 0; i < targetCount; i++) {
+    const remote = seatByIndex.get(i);
+    const isHuman = Boolean(remote && remote.connected && !remote.isBot && remote.socketId);
+    const override = seatOverrides[i];
+
+    let avatarId: AvatarId = isHuman
+      ? sanitizeAvatarId(override?.avatarId ?? remote?.characterId, fallbackAvatars[i] ?? 'gemini')
+      : fallbackAvatars[i] ?? AVATAR_LIST[i % AVATAR_LIST.length].id;
+
+    if (!isHuman && usedAvatars.has(avatarId)) {
+      const nextUnused = AVATAR_LIST.find((a) => !usedAvatars.has(a.id));
+      if (nextUnused) avatarId = nextUnused.id;
+    }
+    usedAvatars.add(avatarId);
+
+    const av = AVATAR_MAP[avatarId];
+    const displayName = isHuman
+      ? (override?.name?.trim() || remote?.name?.trim() || `P${i + 1}`)
+      : `AI · ${av.name[locale]}`;
+
+    seats.push({
+      seatIndex: i,
+      name: displayName,
+      avatarId,
+      isAi: !isHuman,
       mood: 'neutral',
     });
   }

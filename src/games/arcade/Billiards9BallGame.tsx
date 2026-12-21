@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import { getSurfaceTextureSource } from '../../systems/textures';
 import type { GameComponentProps, LocalizedText, PartySeat } from '../../types/classics';
 
@@ -282,6 +283,84 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<TableState>(createInitialTable());
   const completedRef = useRef(false);
+  const lastSyncEmitRef = useRef(0);
+  const launchCueBallRef = useRef<(dirX: number, dirY: number, powerRatio: number, isRemote?: boolean) => void>(() => {});
+  const syncUiRef = useRef<() => void>(() => {});
+
+  const sync = useOnlineGameSync({
+    gameId: 'billiards_9ball',
+    onRemoteAction: (payload) => {
+      const st = stateRef.current;
+      if (payload.kind === 'place_cue' && typeof payload.x === 'number' && typeof payload.y === 'number') {
+        if (st.phase === 'ball_in_hand' && isSpotClear(st.balls, payload.x, payload.y, 0)) {
+          const cue = st.balls[0];
+          cue.x = payload.x;
+          cue.y = payload.y;
+          cue.vx = 0;
+          cue.vy = 0;
+          cue.pocketed = false;
+          cue.sinking = 0;
+          st.phase = 'aim';
+          st.statusMsg = {
+            'zh-TW': `母球已擺放！請拖曳瞄準 ${getLowestObjectBall(st.balls)} 號球。`,
+            en: `Cue ball placed! Drag to aim at ball #${getLowestObjectBall(st.balls)}.`,
+            ja: `手球を配置しました！${getLowestObjectBall(st.balls)}番ボールを狙おう！`,
+          };
+          parlorAudio.playUiClick();
+          syncUiRef.current();
+          if (sync.isHost) {
+            sync.sendGameBoardSync({
+              balls: st.balls,
+              turn: st.turn,
+              phase: st.phase,
+              winner: st.winner,
+              statusMsg: st.statusMsg,
+            });
+          }
+        }
+      } else if (
+        payload.kind === 'shot' &&
+        typeof payload.dirX === 'number' &&
+        typeof payload.dirY === 'number' &&
+        typeof payload.powerRatio === 'number'
+      ) {
+        if (st.phase === 'aim') {
+          launchCueBallRef.current(payload.dirX, payload.dirY, payload.powerRatio, true);
+        }
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      const st = stateRef.current;
+      if (Array.isArray(payload.balls)) {
+        st.balls = (payload.balls as Ball[]).map((b) => ({ ...b }));
+      }
+      if (payload.turn === 0 || payload.turn === 1) st.turn = payload.turn;
+      if (typeof payload.phase === 'string') st.phase = payload.phase as Phase;
+      if (payload.statusMsg && typeof payload.statusMsg === 'object') {
+        st.statusMsg = payload.statusMsg as LocalizedText;
+      }
+      if (payload.winner === 0 || payload.winner === 1 || payload.winner === null) {
+        st.winner = payload.winner as 0 | 1 | null;
+      }
+      syncUiRef.current();
+      if (st.winner !== null && !completedRef.current) {
+        completedRef.current = true;
+        const winSeat = seatPair[st.winner];
+        const didWin = st.winner === sync.mySeatIndex;
+        if (didWin) parlorAudio.playWin();
+        else parlorAudio.playLose();
+        const ballsPocketed = st.balls.filter((b) => b.num > 0 && b.pocketed).length;
+        onComplete({
+          outcome: didWin ? 'win' : 'loss',
+          score: didWin ? 600 + ballsPocketed * 45 : ballsPocketed * 25,
+          winnerSeat: winSeat.seatIndex,
+          winnerName: winSeat.name,
+          summary: st.statusMsg,
+        });
+      }
+    },
+  });
 
   const [uiSnap, setUiSnap] = useState<{
     turn: 0 | 1;
@@ -317,6 +396,7 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
       powerPct: 0,
     });
   }, []);
+  syncUiRef.current = syncUi;
 
   const resetTable = useCallback(() => {
     stateRef.current = createInitialTable();
@@ -350,7 +430,7 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
   };
 
   const launchCueBall = useCallback(
-    (dirX: number, dirY: number, powerRatio: number) => {
+    (dirX: number, dirY: number, powerRatio: number, isRemote = false) => {
       const st = stateRef.current;
       const cue = st.balls[0];
       const speed = Math.max(120, powerRatio * MAX_POWER);
@@ -364,16 +444,20 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
       st.phase = 'moving';
       parlorAudio.playBilliardClack(clamp(powerRatio * 1.15, 0.35, 1.1));
       syncUi();
+      if (sync.isOnline && !isRemote) {
+        sync.sendGameAction({ kind: 'shot', dirX, dirY, powerRatio });
+      }
     },
-    [syncUi],
+    [sync, syncUi],
   );
+  launchCueBallRef.current = launchCueBall;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     parlorAudio.unlock();
     const pos = toCanvasCoords(e.clientX, e.clientY);
     if (!pos) return;
     const st = stateRef.current;
-    if (seatPair[st.turn].isAi) return;
+    if (!sync.canControlSeat(st.turn, seatPair[st.turn].isAi)) return;
 
     if (st.phase === 'ball_in_hand') {
       const px = clamp(pos.x, RAIL + BALL_R + 2, W - RAIL - BALL_R - 2);
@@ -394,6 +478,18 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
         };
         parlorAudio.playUiClick();
         syncUi();
+        if (sync.isOnline) {
+          sync.sendGameAction({ kind: 'place_cue', x: px, y: py });
+          if (sync.isHost) {
+            sync.sendGameBoardSync({
+              balls: st.balls,
+              turn: st.turn,
+              phase: st.phase,
+              winner: st.winner,
+              statusMsg: st.statusMsg,
+            });
+          }
+        }
       } else {
         parlorAudio.playAlert();
       }
@@ -465,11 +561,20 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
       if (completedRef.current) return;
       completedRef.current = true;
       const winSeat = seatPair[winner];
-      const humanWon = !winSeat.isAi;
+      const humanWon = sync.isOnline ? winner === sync.mySeatIndex : !winSeat.isAi;
       if (humanWon) {
         parlorAudio.playWin();
       } else {
         parlorAudio.playLose();
+      }
+      if (sync.isOnline && sync.isHost) {
+        sync.sendGameBoardSync({
+          balls: st.balls,
+          turn: st.turn,
+          phase: st.phase,
+          winner: st.winner,
+          statusMsg: st.statusMsg,
+        });
       }
       const ballsPocketed = st.balls.filter((b) => b.num > 0 && b.pocketed).length;
       onComplete({
@@ -623,7 +728,16 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
         };
         parlorAudio.playAlert();
         syncUi();
-        if (seatPair[opponent].isAi) {
+        if (sync.isOnline && sync.isHost) {
+          sync.sendGameBoardSync({
+            balls: st.balls,
+            turn: st.turn,
+            phase: st.phase,
+            winner: st.winner,
+            statusMsg: st.statusMsg,
+          });
+        }
+        if (sync.shouldRunAi(seatPair[opponent].isAi)) {
           prepareAiTurn(st);
         }
         return;
@@ -638,7 +752,16 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
           ja: `ナイスショット！${shooterName} の連続ターン（目標：${nextLowest}番）。`,
         };
         syncUi();
-        if (seatPair[shooter].isAi) {
+        if (sync.isOnline && sync.isHost) {
+          sync.sendGameBoardSync({
+            balls: st.balls,
+            turn: st.turn,
+            phase: st.phase,
+            winner: st.winner,
+            statusMsg: st.statusMsg,
+          });
+        }
+        if (sync.shouldRunAi(seatPair[shooter].isAi)) {
           prepareAiTurn(st);
         }
       } else {
@@ -650,7 +773,16 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
           ja: `${oppName} のターン（目標：${nextLowest}番）。`,
         };
         syncUi();
-        if (seatPair[opponent].isAi) {
+        if (sync.isOnline && sync.isHost) {
+          sync.sendGameBoardSync({
+            balls: st.balls,
+            turn: st.turn,
+            phase: st.phase,
+            winner: st.winner,
+            statusMsg: st.statusMsg,
+          });
+        }
+        if (sync.shouldRunAi(seatPair[opponent].isAi)) {
           prepareAiTurn(st);
         }
       }
@@ -1114,14 +1246,27 @@ export const Billiards9BallGame: React.FC<GameComponentProps> = ({
     const loop = (now: number) => {
       const dt = Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
-      stepPhysics(dt);
+      if (!sync.isOnline || sync.isHost) {
+        stepPhysics(dt);
+        if (sync.isOnline && sync.isHost && stateRef.current.phase === 'moving' && now - lastSyncEmitRef.current >= 50) {
+          lastSyncEmitRef.current = now;
+          const st = stateRef.current;
+          sync.sendGameBoardSync({
+            balls: st.balls,
+            turn: st.turn,
+            phase: st.phase,
+            winner: st.winner,
+            statusMsg: st.statusMsg,
+          });
+        }
+      }
       drawTable();
       rafId = requestAnimationFrame(loop);
     };
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [launchCueBall, onComplete, seatPair, syncUi]);
+  }, [launchCueBall, onComplete, seatPair, sync, syncUi]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, width: '100%' }}>

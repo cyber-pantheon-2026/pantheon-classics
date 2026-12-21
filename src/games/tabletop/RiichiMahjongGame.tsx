@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps, LocalizedText } from '../../types/classics';
 
 // Tile IDs:
@@ -545,7 +546,7 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
   const [discards, setDiscards] = useState<number[][]>([[], [], [], []]);
   const [riichiFlags, setRiichiFlags] = useState<boolean[]>([false, false, false, false]);
   const [wall, setWall] = useState<number[]>(initial.wall);
-  const [doraIndicator] = useState<number>(initial.doraIndicator);
+  const [doraIndicator, setDoraIndicator] = useState<number>(initial.doraIndicator);
 
   const [turn, setTurn] = useState<number>(0);
   const [justDrawn, setJustDrawn] = useState<boolean>(true);
@@ -555,12 +556,111 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
   const [outcome, setOutcome] = useState<RoundOutcome | null>(null);
 
   const completedRef = useRef(false);
+  const discardRef = useRef<(playerIdx: number, tileIdx: number, declareRiichi?: boolean) => void>(() => {});
+  const finishRef = useRef<(res: RoundOutcome) => void>(() => {});
+  const snapRef = useRef({
+    hands,
+    openMelds,
+    discards,
+    riichiFlags,
+    wall,
+    doraIndicator,
+    turn,
+    justDrawn,
+    statusLog,
+    outcome,
+  });
+  snapRef.current = {
+    hands,
+    openMelds,
+    discards,
+    riichiFlags,
+    wall,
+    doraIndicator,
+    turn,
+    justDrawn,
+    statusLog,
+    outcome,
+  };
+
+  const sync = useOnlineGameSync({
+    gameId: 'riichi_mahjong',
+    onRemoteAction: (payload, env) => {
+      if (!sync.isHost) return;
+      if (payload.kind === 'request_sync') {
+        sync.sendGameBoardSync({ snap: snapRef.current });
+        return;
+      }
+      const seatIdx = env.seatIndex >= 0 ? env.seatIndex : Number(payload.seatIndex ?? -1);
+      if (seatIdx < 0) return;
+      if (payload.kind === 'discard' && typeof payload.tileIdx === 'number' && seatIdx === snapRef.current.turn) {
+        discardRef.current(seatIdx, payload.tileIdx, Boolean(payload.riichi));
+      } else if (payload.kind === 'tsumo' && seatIdx === snapRef.current.turn) {
+        const curHand = snapRef.current.hands[seatIdx];
+        const winTile = curHand[curHand.length - 1];
+        const ev = evaluateMahjongWin({
+          concealed: curHand,
+          openMelds: snapRef.current.openMelds[seatIdx],
+          winningTile: winTile,
+          isTsumo: true,
+          isRiichi: snapRef.current.riichiFlags[seatIdx],
+          seatWindIdx: seatIdx,
+          doraTile: nextDoraFromIndicator(snapRef.current.doraIndicator),
+        });
+        if (ev.valid) {
+          finishRef.current({ type: 'tsumo', winnerIdx: seatIdx, winningTile: winTile, evalResult: ev });
+        }
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (sync.isHost) return;
+      const snap = payload.snap as typeof snapRef.current | undefined;
+      if (!snap) return;
+      setHands(snap.hands);
+      setOpenMelds(snap.openMelds);
+      setDiscards(snap.discards);
+      setRiichiFlags(snap.riichiFlags);
+      setWall(snap.wall);
+      setDoraIndicator(snap.doraIndicator);
+      setTurn(snap.turn);
+      setJustDrawn(snap.justDrawn);
+      setStatusLog(snap.statusLog);
+      if (snap.outcome && !completedRef.current) {
+        finishRef.current(snap.outcome);
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!sync.isOnline || sync.isHost) return;
+    sync.sendGameAction({ kind: 'request_sync' });
+  }, [sync.isHost, sync.isOnline, sync.sendGameAction]);
+
+  useEffect(() => {
+    if (!sync.isOnline || !sync.isHost) return;
+    sync.sendGameBoardSync({
+      snap: {
+        hands,
+        openMelds,
+        discards,
+        riichiFlags,
+        wall,
+        doraIndicator,
+        turn,
+        justDrawn,
+        statusLog,
+        outcome,
+      },
+    });
+  }, [discards, doraIndicator, hands, justDrawn, openMelds, outcome, riichiFlags, statusLog, sync, turn, wall]);
+
   const doraTile = useMemo(() => nextDoraFromIndicator(doraIndicator), [doraIndicator]);
 
   const humanSeatIdx = useMemo(() => {
+    if (sync.isOnline) return Math.min(sync.mySeatIndex, 3);
     const found = tableSeats.findIndex((s) => !s.isAi);
     return found >= 0 ? found : 0;
-  }, [tableSeats]);
+  }, [sync.isOnline, sync.mySeatIndex, tableSeats]);
 
   const finishRound = useCallback(
     (res: RoundOutcome) => {
@@ -590,7 +690,7 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
       const winner = tableSeats[res.winnerIdx!];
       const evalRes = res.evalResult!;
       const yakuStr = evalRes.yakus.map((y) => pick(y.name)).join('・');
-      const isHumanWin = !winner.isAi;
+      const isHumanWin = sync.isOnline ? res.winnerIdx === sync.mySeatIndex : !winner.isAi;
       if (isHumanWin) parlorAudio.playWin();
       else parlorAudio.playLose();
 
@@ -607,8 +707,9 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
         },
       });
     },
-    [humanSeatIdx, onComplete, pick, tableSeats],
+    [humanSeatIdx, onComplete, pick, sync.isOnline, sync.mySeatIndex, tableSeats],
   );
+  finishRef.current = finishRound;
 
   const advanceDrawTo = useCallback(
     (nextSeat: number, currentWall: number[], currentHands: number[][], currentMelds: OpenMeld[][]) => {
@@ -801,15 +902,20 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
   useEffect(() => {
     if (!isHumanTurn || !riichiFlags[humanSeatIdx] || humanTsumoEval || outcome) return;
     const id = window.setTimeout(() => {
-      handleDiscard(humanSeatIdx, humanHand.length - 1, false);
+      if (sync.isOnline && !sync.isHost) {
+        sync.sendGameAction({ kind: 'discard', tileIdx: humanHand.length - 1, riichi: false, seatIndex: humanSeatIdx });
+      } else {
+        handleDiscard(humanSeatIdx, humanHand.length - 1, false);
+      }
     }, 520);
     return () => window.clearTimeout(id);
-  }, [handleDiscard, humanHand.length, humanSeatIdx, humanTsumoEval, isHumanTurn, outcome, riichiFlags]);
+  }, [handleDiscard, humanHand.length, humanSeatIdx, humanTsumoEval, isHumanTurn, outcome, riichiFlags, sync]);
+  discardRef.current = handleDiscard;
 
-  // AI Turn Driver
+  // AI Turn Driver (Host-only when online)
   useEffect(() => {
     if (outcome || pendingClaim) return;
-    if (!tableSeats[turn].isAi) return;
+    if (!sync.shouldRunAi(tableSeats[turn].isAi)) return;
 
     const id = window.setTimeout(() => {
       const aHand = hands[turn];
@@ -946,12 +1052,26 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
   const handleSelfTsumo = () => {
     if (!humanTsumoEval) return;
     parlorAudio.playAlert();
+    if (sync.isOnline && !sync.isHost) {
+      sync.sendGameAction({ kind: 'tsumo', seatIndex: humanSeatIdx });
+      return;
+    }
     finishRound({
       type: 'tsumo',
       winnerIdx: humanSeatIdx,
       winningTile: humanTsumoEval.winningTile,
       evalResult: humanTsumoEval.ev,
     });
+  };
+
+  const dispatchUserDiscard = (idx: number, riichi: boolean) => {
+    if (sync.isOnline && !sync.isHost) {
+      parlorAudio.playWoodPiece();
+      setRiichiSelectMode(false);
+      sync.sendGameAction({ kind: 'discard', tileIdx: idx, riichi, seatIndex: humanSeatIdx });
+      return;
+    }
+    handleDiscard(humanSeatIdx, idx, riichi);
   };
 
   return (
@@ -1184,7 +1304,7 @@ export const RiichiMahjongGame: React.FC<GameComponentProps> = ({ seats, onCompl
                       : 'none'
                 }
                 disabled={riichiSelectMode && !humanRiichiDiscardIndices.has(idx)}
-                onClick={canClick ? () => handleDiscard(humanSeatIdx, idx, riichiSelectMode) : undefined}
+                onClick={canClick ? () => dispatchUserDiscard(idx, riichiSelectMode) : undefined}
               />
             );
           })}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AvatarBadge } from '../../components/AvatarBadge';
 import { useI18n } from '../../i18n/I18nContext';
 import { parlorAudio } from '../../systems/audio';
+import { useOnlineGameSync } from '../../systems/multiplayer';
 import type { GameComponentProps } from '../../types/classics';
 
 const ROWS = 6;
@@ -267,11 +268,32 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
   const [aiThinking, setAiThinking] = useState(false);
 
   const completedRef = useRef(false);
+  const dropRef = useRef<(col: number, isRemote?: boolean) => void>(() => {});
+
+  const sync = useOnlineGameSync({
+    gameId: 'connect_four',
+    onRemoteAction: (payload) => {
+      if (payload.kind === 'move' && typeof payload.col === 'number') {
+        dropRef.current(payload.col, true);
+      }
+    },
+    onRemoteBoardSync: (payload) => {
+      if (Array.isArray(payload.board)) {
+        setBoard(payload.board as Cell[][]);
+        if (payload.turn === 0 || payload.turn === 1) setTurn(payload.turn);
+        if (typeof payload.moveCount === 'number') setMoveCount(payload.moveCount);
+        if (payload.lastDrop !== undefined) setLastDrop(payload.lastDrop as { r: number; c: number; seq: number } | null);
+        if (payload.winCells !== undefined) setWinCells(payload.winCells as [number, number][] | null);
+        if (typeof payload.isDraw === 'boolean') setIsDraw(payload.isDraw);
+      }
+    },
+  });
 
   const seat0 = seats[0];
   const seat1 = seats[1] ?? seats[0];
   const activeSeat = turn === 0 ? seat0 : seat1;
   const gameOver = winCells !== null || isDraw;
+  const canInteract = !gameOver && sync.canControlSeat(turn, activeSeat.isAi);
 
   const winSet = useMemo(() => {
     const s = new Set<string>();
@@ -282,7 +304,7 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
   }, [winCells]);
 
   const dropInColumn = useCallback(
-    (col: number) => {
+    (col: number, isRemote = false) => {
       if (gameOver) return;
       const row = getDropRow(board, col);
       if (row === -1) return;
@@ -293,18 +315,39 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
 
       parlorAudio.playWoodPiece();
       setBoard(nextBoard);
-      setLastDrop((prev) => ({ r: row, c: col, seq: (prev?.seq ?? 0) + 1 }));
+      const nextDrop = { r: row, c: col, seq: (lastDrop?.seq ?? 0) + 1 };
+      setLastDrop(nextDrop);
       const nextCount = moveCount + 1;
       setMoveCount(nextCount);
 
       const line = findWinCells(nextBoard, disc);
+      const nextDraw = !line && nextCount >= ROWS * COLS;
+      const nextTurn: 0 | 1 = line || nextDraw ? turn : turn === 0 ? 1 : 0;
+
+      if (sync.isOnline) {
+        if (!isRemote) {
+          sync.sendGameAction({ kind: 'move', col });
+        }
+        if (sync.isHost) {
+          sync.sendGameBoardSync({
+            board: nextBoard,
+            turn: nextTurn,
+            lastDrop: nextDrop,
+            moveCount: nextCount,
+            winCells: line,
+            isDraw: nextDraw,
+          });
+        }
+      }
+
       if (line) {
         setWinCells(line);
         if (!completedRef.current) {
           completedRef.current = true;
           const winner = turn === 0 ? seat0 : seat1;
+          const didWin = sync.isOnline ? turn === sync.mySeatIndex : !winner.isAi;
           onComplete({
-            outcome: winner.isAi ? 'loss' : 'win',
+            outcome: didWin ? 'win' : 'loss',
             winnerSeat: turn,
             winnerName: winner.name,
             score: Math.max(100, 260 - nextCount * 3),
@@ -318,7 +361,7 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
         return;
       }
 
-      if (nextCount >= ROWS * COLS) {
+      if (nextDraw) {
         setIsDraw(true);
         if (!completedRef.current) {
           completedRef.current = true;
@@ -334,14 +377,15 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
         return;
       }
 
-      setTurn(turn === 0 ? 1 : 0);
+      setTurn(nextTurn);
     },
-    [board, gameOver, moveCount, onComplete, seat0, seat1, turn],
+    [board, gameOver, lastDrop?.seq, moveCount, onComplete, seat0, seat1, sync, turn],
   );
+  dropRef.current = dropInColumn;
 
-  // AI Turn
+  // AI Turn (Host-only when online)
   useEffect(() => {
-    if (gameOver || !activeSeat?.isAi) {
+    if (gameOver || !sync.shouldRunAi(activeSeat?.isAi ?? false)) {
       setAiThinking(false);
       return;
     }
@@ -356,7 +400,7 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
     }, 380);
 
     return () => window.clearTimeout(timer);
-  }, [activeSeat?.isAi, board, dropInColumn, gameOver, turn]);
+  }, [activeSeat?.isAi, board, dropInColumn, gameOver, sync, turn]);
 
   const discStyle = (disc: 1 | 2, isWin: boolean): React.CSSProperties => ({
     width: '84%',
@@ -449,7 +493,7 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
           }}
         >
           {Array.from({ length: COLS }, (_, c) => {
-            const canDrop = !gameOver && !activeSeat.isAi && board[0][c] === 0;
+            const canDrop = canInteract && board[0][c] === 0;
             const showPreview = canDrop && hoverCol === c;
             return (
               <div
@@ -503,7 +547,7 @@ export const ConnectFourGame: React.FC<GameComponentProps> = ({ seats, onComplet
           >
             {Array.from({ length: COLS }, (_, c) => {
               const colFull = board[0][c] !== 0;
-              const clickable = !gameOver && !activeSeat.isAi && !colFull;
+              const clickable = canInteract && !colFull;
               const isHovered = clickable && hoverCol === c;
 
               return (
