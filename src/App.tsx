@@ -104,6 +104,14 @@ const PantheonClassicsShell: React.FC = () => {
     };
   }, [activeGameId, mp]);
 
+  // If kicked by host while inside any open game table, exit cleanly back to the 3D hub
+  useEffect(() => {
+    return mp.onKicked(() => {
+      setActiveGameId(null);
+      setMatchResult(null);
+    });
+  }, [mp]);
+
   const updateSave = useCallback((updater: (prev: ClassicsSaveData) => ClassicsSaveData) => {
     setSave((prev) => {
       const next = { ...updater(prev), humanCount: 1 as const, updatedAt: Date.now() };

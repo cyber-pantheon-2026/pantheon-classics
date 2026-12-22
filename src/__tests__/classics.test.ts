@@ -9,7 +9,14 @@ import {
 } from '../games/cards/deckUtils';
 import { GAME_REGISTRY } from '../games/registry';
 import { generateSudokuPuzzle } from '../games/tabletop/SudokuGame';
-import { CLASSICS_NAMESPACE, REALTIME_URL, sanitizeAvatarId } from '../systems/multiplayer';
+import {
+  CLASSICS_NAMESPACE,
+  DEFAULT_QUICK_MATCH_TIMEOUT_SEC,
+  REALTIME_URL,
+  resolveQuickMatchTimeoutSec,
+  resolveRealtimeUrl,
+  sanitizeAvatarId,
+} from '../systems/multiplayer';
 import { createDefaultSave, mergeSaveData, recordGameOutcome } from '../systems/save';
 
 describe('Pantheon Classics — Catalog, Registry & Branding Integrity', () => {
@@ -146,11 +153,24 @@ describe('Chess, Sudoku & Medal Progression', () => {
 });
 
 describe('Real-Time Multiplayer Contract & Online Seat Assignment', () => {
-  it('points to the live Cyber Pantheon Realtime /classics namespace', () => {
+  it('points to the live Cyber Pantheon Realtime /classics namespace and validates dev overrides', () => {
     expect(REALTIME_URL).toBe('https://cyber-pantheon-realtime.e87870823.workers.dev');
     expect(CLASSICS_NAMESPACE).toBe('/classics');
     expect(sanitizeAvatarId('claude')).toBe('claude');
     expect(sanitizeAvatarId('unknown_id', 'gemini')).toBe('gemini');
+
+    // Dev/QA realtimeUrl override (localhost / 127.0.0.1 only)
+    expect(resolveRealtimeUrl('')).toBe(REALTIME_URL);
+    expect(resolveRealtimeUrl('?realtimeUrl=http://127.0.0.1:4100/')).toBe('http://127.0.0.1:4100');
+    expect(resolveRealtimeUrl('?realtimeUrl=http://localhost:4200')).toBe('http://localhost:4200');
+    expect(resolveRealtimeUrl('?realtimeUrl=https://evil.example.com')).toBe(REALTIME_URL);
+    expect(resolveRealtimeUrl('?realtimeUrl=http://localhost.evil.example.com')).toBe(REALTIME_URL);
+
+    // Quick match timeout override (?quickMatchTimeoutSec=N, default 60)
+    expect(resolveQuickMatchTimeoutSec('')).toBe(DEFAULT_QUICK_MATCH_TIMEOUT_SEC);
+    expect(resolveQuickMatchTimeoutSec('?quickMatchTimeoutSec=5')).toBe(5);
+    expect(resolveQuickMatchTimeoutSec('?quickMatchTimeoutSec=0')).toBe(DEFAULT_QUICK_MATCH_TIMEOUT_SEC);
+    expect(resolveQuickMatchTimeoutSec('?quickMatchTimeoutSec=abc')).toBe(DEFAULT_QUICK_MATCH_TIMEOUT_SEC);
   });
 
   it('builds online seats with connected humans and auto-fills empty/disconnected seats with AI takeover', () => {

@@ -491,7 +491,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
           {/* UNLOCKED Live Real-Time Multiplayer Button */}
           <button
             type="button"
-            className={`pc-cyber-nav-btn ${mp.isOnline ? 'pc-cyber-nav-btn--online' : ''}`}
+            className={`pc-cyber-nav-btn ${mp.isOnline || mp.quickMatchSearching ? 'pc-cyber-nav-btn--online' : ''}`}
             aria-label={pick({ 'zh-TW': '多人連線', en: 'Multiplayer', ja: 'マルチプレイ' })}
             onClick={() => {
               parlorAudio.unlock();
@@ -502,11 +502,23 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
               setMpModalOpen(true);
             }}
           >
-            {mp.isOnline ? <Radio size={14} className="pc-mp-pulse-icon" /> : <Users size={14} />}
+            {mp.isOnline || mp.quickMatchSearching ? (
+              <Radio size={14} className="pc-mp-pulse-icon" />
+            ) : (
+              <Users size={14} />
+            )}
             {mp.isOnline && mp.room ? (
               <span className="pc-tabular pc-mp-nav-live">
                 {mp.room.code}
                 {mp.pingMs !== null ? ` · ${mp.pingMs}ms` : ''}
+              </span>
+            ) : mp.quickMatchSearching ? (
+              <span className="pc-tabular pc-mp-nav-live">
+                {pick({
+                  'zh-TW': `配對中 ${mp.quickMatchRemainingSec}s`,
+                  en: `Matching ${mp.quickMatchRemainingSec}s`,
+                  ja: `検索中 ${mp.quickMatchRemainingSec}s`,
+                })}
               </span>
             ) : (
               <span className="pc-nav-label">
@@ -586,7 +598,11 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
 
       {/* === LIVE STATUS TOAST === */}
       {mp.statusToast && (
-        <div className={`pc-mp-toast pc-mp-toast--${mp.statusToast.tone}`} role="status">
+        <div
+          className={`pc-mp-toast pc-mp-toast--${mp.statusToast.tone}`}
+          data-testid="pc-mp-toast"
+          role="status"
+        >
           <span>{pick(mp.statusToast.message)}</span>
         </div>
       )}

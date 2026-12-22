@@ -3,11 +3,16 @@ import {
   Check,
   Copy,
   Crown,
+  Globe,
+  Loader2,
+  Lock,
   LogOut,
   Play,
   Plus,
   Radio,
+  RefreshCw,
   Users,
+  UserX,
   Wifi,
   X,
   Zap,
@@ -45,11 +50,16 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
   const [playerName, setPlayerName] = useState(defaultName);
   const [joinCode, setJoinCode] = useState('');
-  const [busyAction, setBusyAction] = useState<'create' | 'join' | 'quick' | 'leave' | null>(null);
+  const [createIsPublic, setCreateIsPublic] = useState(true);
+  const [busyAction, setBusyAction] = useState<
+    'create' | 'join' | 'quick' | 'cancel_quick' | 'visibility' | 'leave' | null
+  >(null);
+  const [kickingSeat, setKickingSeat] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
 
   const selectedRoomGame = mp.room?.gameId ? GAME_MAP[mp.room.gameId] ?? activeGame : activeGame;
   const maxSeatsForGame = Math.min(4, Math.max(2, selectedRoomGame.maxPlayers));
+  const isRoomPublic = mp.room ? mp.room.isPublic !== false : true;
 
   const handleNameChange = (val: string) => {
     setPlayerName(val);
@@ -67,6 +77,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       maxSeats: Math.min(4, Math.max(2, activeGame.maxPlayers)),
       playerName: cleanName,
       characterId: playerAvatar,
+      isPublic: createIsPublic,
       meta: { locale },
     });
     setBusyAction(null);
@@ -98,8 +109,32 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
       maxSeats: Math.min(4, Math.max(2, activeGame.maxPlayers)),
       playerName: cleanName,
       characterId: playerAvatar,
+      meta: { locale },
     });
     setBusyAction(null);
+  };
+
+  const handleCancelQuickMatch = async () => {
+    parlorAudio.playUiClick();
+    setBusyAction('cancel_quick');
+    await mp.cancelQuickMatch();
+    setBusyAction(null);
+  };
+
+  const handleToggleVisibility = async () => {
+    if (!mp.room || !mp.isHost) return;
+    parlorAudio.playUiClick();
+    setBusyAction('visibility');
+    await mp.setVisibility(!isRoomPublic);
+    setBusyAction(null);
+  };
+
+  const handleKickSeat = async (targetSocketId: string, seatIndex: number) => {
+    if (!mp.room || !mp.isHost) return;
+    parlorAudio.playUiClick();
+    setKickingSeat(seatIndex);
+    await mp.kickPlayer({ targetSocketId, seatIndex });
+    setKickingSeat(null);
   };
 
   const handleLeave = async () => {
@@ -166,6 +201,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
       return {
         seatIndex: idx,
+        socketId: isHuman ? remote?.socketId ?? null : null,
         isHuman,
         isSelf,
         isHostSeat,
@@ -176,6 +212,10 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   }, [locale, mp.mySocketId, mp.room, mp.seatOverrides, selectedRoomGame]);
 
   const busy = busyAction !== null || mp.connecting;
+  const searchProgressPct =
+    mp.quickMatchTotalSec > 0
+      ? Math.max(0, Math.min(100, (mp.quickMatchRemainingSec / mp.quickMatchTotalSec) * 100))
+      : 0;
 
   return (
     <div className="pc-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
@@ -235,36 +275,168 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               </div>
             </label>
 
-            {/* Primary Actions: Create Room + Quick Match */}
-            <div className="pc-mp-action-grid">
-              <button
-                type="button"
-                className="pc-btn pc-btn--gold"
-                disabled={busy}
-                onClick={handleCreate}
-              >
-                <Plus size={16} />
-                <span>
-                  {busyAction === 'create'
-                    ? pick({ 'zh-TW': '建立中…', en: 'Creating…', ja: '作成中…' })
-                    : pick({ 'zh-TW': '建立私人房間', en: 'Create Room', ja: 'ルームを作成' })}
-                </span>
-              </button>
+            {/* Room Visibility Toggle (Pre-Create: Public vs Private) */}
+            <div className="pc-mp-field">
+              <span className="pc-mp-label">
+                {pick({
+                  'zh-TW': '房間隱私設定',
+                  en: 'Room Visibility',
+                  ja: 'ルーム公開設定',
+                })}
+              </span>
+              <div className="pc-mp-vis-grid" role="radiogroup" aria-label="Room Visibility">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={createIsPublic}
+                  data-testid="pc-create-visibility-public"
+                  disabled={busy || mp.quickMatchSearching}
+                  className={`pc-mp-vis-option ${createIsPublic ? 'pc-mp-vis-option--active pc-mp-vis-option--public' : ''}`}
+                  onClick={() => {
+                    parlorAudio.playUiClick();
+                    setCreateIsPublic(true);
+                  }}
+                >
+                  <div className="pc-mp-vis-option__head">
+                    <Globe size={14} />
+                    <span>
+                      {pick({
+                        'zh-TW': '公開房間',
+                        en: 'Public Room',
+                        ja: '公開ルーム',
+                      })}
+                    </span>
+                  </div>
+                  <span className="pc-mp-vis-option__sub">
+                    {pick({
+                      'zh-TW': '支援快速配對',
+                      en: 'Allows Quick Match',
+                      ja: 'クイックマッチ対応',
+                    })}
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                className="pc-btn pc-btn--active"
-                disabled={busy}
-                onClick={handleQuickMatch}
-              >
-                <Zap size={15} />
-                <span>
-                  {busyAction === 'quick'
-                    ? pick({ 'zh-TW': '配對中…', en: 'Matching…', ja: 'マッチング中…' })
-                    : pick({ 'zh-TW': '快速配對', en: 'Quick Match', ja: 'クイックマッチ' })}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!createIsPublic}
+                  data-testid="pc-create-visibility-private"
+                  disabled={busy || mp.quickMatchSearching}
+                  className={`pc-mp-vis-option ${!createIsPublic ? 'pc-mp-vis-option--active pc-mp-vis-option--private' : ''}`}
+                  onClick={() => {
+                    parlorAudio.playUiClick();
+                    setCreateIsPublic(false);
+                  }}
+                >
+                  <div className="pc-mp-vis-option__head">
+                    <Lock size={14} />
+                    <span>
+                      {pick({
+                        'zh-TW': '私人房間',
+                        en: 'Private Room',
+                        ja: 'プライベートルーム',
+                      })}
+                    </span>
+                  </div>
+                  <span className="pc-mp-vis-option__sub">
+                    {pick({
+                      'zh-TW': '僅限房號加入',
+                      en: 'Room code only',
+                      ja: 'コード参加のみ',
+                    })}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {/* Quick Match Live Searching State OR Primary Actions */}
+            {mp.quickMatchSearching ? (
+              <div
+                className="pc-mp-searching-card"
+                data-testid="pc-quickmatch-searching"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="pc-mp-searching-head">
+                  <Loader2 size={18} className="pc-mp-spin-icon" />
+                  <span className="pc-mp-searching-text pc-tabular">
+                    {pick({
+                      'zh-TW': `正在配對中… 剩餘 ${mp.quickMatchRemainingSec} 秒（${mp.quickMatchTotalSec} 秒後將自動建立公開房）`,
+                      en: `Searching for a match… ${mp.quickMatchRemainingSec}s left (auto-creates a public room after ${mp.quickMatchTotalSec}s)`,
+                      ja: `マッチング検索中… 残り ${mp.quickMatchRemainingSec} 秒（${mp.quickMatchTotalSec} 秒後に公開ルームを自動作成）`,
+                    })}
+                  </span>
+                </div>
+
+                <div className="pc-mp-searching-bar" aria-hidden="true">
+                  <div
+                    className="pc-mp-searching-bar__fill"
+                    style={{ width: `${searchProgressPct}%` }}
+                  />
+                </div>
+
+                <div className="pc-mp-searching-actions">
+                  <button
+                    type="button"
+                    className="pc-btn pc-btn--danger pc-btn--sm"
+                    data-testid="pc-quickmatch-cancel"
+                    disabled={busyAction === 'cancel_quick'}
+                    onClick={handleCancelQuickMatch}
+                  >
+                    <X size={14} />
+                    <span>
+                      {pick({
+                        'zh-TW': '取消配對',
+                        en: 'Cancel',
+                        ja: 'キャンセル',
+                      })}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="pc-mp-action-grid">
+                <button
+                  type="button"
+                  className="pc-btn pc-btn--gold"
+                  data-testid="pc-create-room-btn"
+                  disabled={busy}
+                  onClick={handleCreate}
+                >
+                  <Plus size={16} />
+                  <span>
+                    {busyAction === 'create'
+                      ? pick({ 'zh-TW': '建立中…', en: 'Creating…', ja: '作成中…' })
+                      : createIsPublic
+                        ? pick({
+                            'zh-TW': '建立公開房間',
+                            en: 'Create Public Room',
+                            ja: '公開ルームを作成',
+                          })
+                        : pick({
+                            'zh-TW': '建立私人房間',
+                            en: 'Create Private Room',
+                            ja: '非公開ルームを作成',
+                          })}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="pc-btn pc-btn--active"
+                  data-testid="pc-quickmatch-btn"
+                  disabled={busy}
+                  onClick={handleQuickMatch}
+                >
+                  <Zap size={15} />
+                  <span>
+                    {busyAction === 'quick'
+                      ? pick({ 'zh-TW': '配對中…', en: 'Matching…', ja: 'マッチング中…' })
+                      : pick({ 'zh-TW': '快速配對', en: 'Quick Match', ja: 'クイックマッチ' })}
+                  </span>
+                </button>
+              </div>
+            )}
 
             {/* Join by 5-Char Code */}
             <form className="pc-mp-join-form" onSubmit={handleJoin}>
@@ -272,6 +444,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 type="text"
                 className="pc-mp-input pc-mp-code-input pc-tabular"
                 maxLength={8}
+                disabled={busy || mp.quickMatchSearching}
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                 placeholder={pick({
@@ -284,7 +457,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               <button
                 type="submit"
                 className="pc-btn"
-                disabled={busy || joinCode.trim().length < 3}
+                disabled={busy || mp.quickMatchSearching || joinCode.trim().length < 3}
               >
                 <Users size={15} />
                 <span>
@@ -323,6 +496,54 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
               </div>
 
               <div className="pc-mp-room-meta">
+                {mp.isHost ? (
+                  <button
+                    type="button"
+                    data-testid="pc-room-visibility-toggle"
+                    data-visibility={isRoomPublic ? 'public' : 'private'}
+                    disabled={busy}
+                    className={`pc-mp-vis-pill pc-mp-vis-pill--interactive ${isRoomPublic ? 'pc-mp-vis-pill--public' : 'pc-mp-vis-pill--private'}`}
+                    title={
+                      isRoomPublic
+                        ? pick({
+                            'zh-TW': '點擊切換為私人房間',
+                            en: 'Click to switch to Private Room',
+                            ja: 'クリックでプライベートルームに変更',
+                          })
+                        : pick({
+                            'zh-TW': '點擊切換為公開房間',
+                            en: 'Click to switch to Public Room',
+                            ja: 'クリックで公開ルームに変更',
+                          })
+                    }
+                    onClick={handleToggleVisibility}
+                  >
+                    {isRoomPublic ? <Globe size={12} /> : <Lock size={12} />}
+                    <span>
+                      {isRoomPublic
+                        ? pick({ 'zh-TW': '公開房', en: 'Public', ja: '公開' })
+                        : pick({ 'zh-TW': '私人房', en: 'Private', ja: '非公開' })}
+                    </span>
+                    <RefreshCw
+                      size={10}
+                      className={busyAction === 'visibility' ? 'pc-mp-spin-icon' : ''}
+                    />
+                  </button>
+                ) : (
+                  <span
+                    data-testid="pc-room-visibility-pill"
+                    data-visibility={isRoomPublic ? 'public' : 'private'}
+                    className={`pc-mp-vis-pill ${isRoomPublic ? 'pc-mp-vis-pill--public' : 'pc-mp-vis-pill--private'}`}
+                  >
+                    {isRoomPublic ? <Globe size={12} /> : <Lock size={12} />}
+                    <span>
+                      {isRoomPublic
+                        ? pick({ 'zh-TW': '公開房', en: 'Public', ja: '公開' })
+                        : pick({ 'zh-TW': '私人房', en: 'Private', ja: '非公開' })}
+                    </span>
+                  </span>
+                )}
+
                 <span className="pc-mp-ping-chip pc-tabular">
                   <Wifi size={13} />
                   {mp.pingMs !== null ? `${mp.pingMs} ms` : '…'}
@@ -397,10 +618,26 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
                   <div className="pc-mp-seat-status">
                     {slot.isHuman ? (
-                      <span className="pc-mp-online-indicator">
-                        <span className="pc-mp-online-dot" />
-                        {pick({ 'zh-TW': '線上', en: 'Online', ja: 'オンライン' })}
-                      </span>
+                      <>
+                        <span className="pc-mp-online-indicator">
+                          <span className="pc-mp-online-dot" />
+                          {pick({ 'zh-TW': '線上', en: 'Online', ja: 'オンライン' })}
+                        </span>
+                        {mp.isHost && !slot.isHostSeat && !slot.isSelf && slot.socketId && (
+                          <button
+                            type="button"
+                            className="pc-mp-kick-btn"
+                            data-testid={`pc-kick-btn-${slot.seatIndex}`}
+                            disabled={busy || kickingSeat !== null}
+                            onClick={() => handleKickSeat(slot.socketId!, slot.seatIndex)}
+                          >
+                            <UserX size={12} />
+                            <span>
+                              {pick({ 'zh-TW': '踢出', en: 'Kick', ja: 'キック' })}
+                            </span>
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <span className="pc-mp-ai-indicator">
                         {pick({ 'zh-TW': '待命', en: 'Ready', ja: '待機中' })}

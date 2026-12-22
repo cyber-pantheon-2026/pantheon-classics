@@ -12,6 +12,55 @@ import type { AvatarId, GameId, LocalizedText } from '../types/classics';
 
 export const REALTIME_URL = 'https://cyber-pantheon-realtime.e87870823.workers.dev';
 export const CLASSICS_NAMESPACE = '/classics';
+export const DEFAULT_QUICK_MATCH_TIMEOUT_SEC = 60;
+
+export function resolveRealtimeUrl(search?: string): string {
+  const qs =
+    typeof search === 'string'
+      ? search
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+  if (qs) {
+    const override = new URLSearchParams(qs).get('realtimeUrl')?.trim();
+    if (
+      override &&
+      (override.startsWith('http://127.0.0.1') || override.startsWith('http://localhost'))
+    ) {
+      try {
+        const parsed = new URL(override);
+        if (
+          parsed.protocol === 'http:' &&
+          (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+        ) {
+          return override.replace(/\/+$/, '');
+        }
+      } catch {
+        return REALTIME_URL;
+      }
+    }
+  }
+  return REALTIME_URL;
+}
+
+export function resolveQuickMatchTimeoutSec(search?: string): number {
+  const qs =
+    typeof search === 'string'
+      ? search
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+  if (qs) {
+    const raw = new URLSearchParams(qs).get('quickMatchTimeoutSec');
+    if (raw !== null && raw.trim() !== '') {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return Math.max(1, Math.min(300, Math.round(parsed)));
+      }
+    }
+  }
+  return DEFAULT_QUICK_MATCH_TIMEOUT_SEC;
+}
 
 export interface OnlineRoomSeat {
   seatIndex: number;
@@ -29,6 +78,7 @@ export interface OnlineRoomState {
   status: 'lobby' | 'playing' | 'finished' | string;
   hostId: string | null;
   maxSeats: number;
+  isPublic?: boolean;
   seed?: number;
   seats: OnlineRoomSeat[];
   humanCount: number;
@@ -58,7 +108,17 @@ export interface RoomActionAck {
   room?: OnlineRoomState;
   seatIndex?: number;
   created?: boolean;
+  matched?: boolean;
+  searching?: boolean;
+  queuedAt?: number;
+  isPublic?: boolean;
+  kickedSocketId?: string;
   error?: string;
+}
+
+export interface KickedEvent {
+  code?: string;
+  reason?: string;
 }
 
 export interface StatusToast {
@@ -79,11 +139,15 @@ export interface ClassicsMultiplayerContextValue {
   error: LocalizedText | null;
   statusToast: StatusToast | null;
   seatOverrides: Record<number, SeatProfileOverride>;
+  quickMatchSearching: boolean;
+  quickMatchRemainingSec: number;
+  quickMatchTotalSec: number;
   createRoom: (params: {
     gameId: GameId;
     maxSeats: number;
     playerName: string;
     characterId: AvatarId;
+    isPublic?: boolean;
     meta?: Record<string, unknown>;
   }) => Promise<RoomActionAck>;
   joinRoom: (params: {
@@ -96,6 +160,13 @@ export interface ClassicsMultiplayerContextValue {
     maxSeats: number;
     playerName: string;
     characterId: AvatarId;
+    meta?: Record<string, unknown>;
+  }) => Promise<RoomActionAck>;
+  cancelQuickMatch: () => Promise<void>;
+  setVisibility: (isPublic: boolean) => Promise<RoomActionAck>;
+  kickPlayer: (params: {
+    targetSocketId: string;
+    seatIndex: number;
   }) => Promise<RoomActionAck>;
   leaveRoom: () => Promise<void>;
   syncSelectedGame: (gameId: GameId) => void;
@@ -108,6 +179,7 @@ export interface ClassicsMultiplayerContextValue {
   onBoardSync: (handler: (env: ClassicsRelayEnvelope) => void) => () => void;
   onRematch: (handler: (env: ClassicsRelayEnvelope) => void) => () => void;
   onGameStarted: (handler: (evt: GameStartedEvent) => void) => () => void;
+  onKicked: (handler: (evt: KickedEvent) => void) => () => void;
   clearError: () => void;
   dismissToast: () => void;
 }
@@ -196,6 +268,20 @@ function mapErrorText(rawErr?: string): LocalizedText {
       ja: 'このルームは満席です。新規作成またはクイックマッチをお試しください。',
     };
   }
+  if (msg.includes('host') || msg.includes('forbidden') || msg.includes('permission')) {
+    return {
+      'zh-TW': '僅限房主執行此操作。',
+      en: 'Only the room host can perform this action.',
+      ja: 'この操作はホストのみ実行できます。',
+    };
+  }
+  if (msg.includes('lobby') || msg.includes('already started')) {
+    return {
+      'zh-TW': '僅能在等待房間內變更設定。',
+      en: 'This setting can only be changed while in the lobby.',
+      ja: 'この設定はロビー待機中のみ変更できます。',
+    };
+  }
   if (msg.includes('timeout')) {
     return {
       'zh-TW': '連線逾時，請稍後再試。',
@@ -225,17 +311,38 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
   const [error, setError] = useState<LocalizedText | null>(null);
   const [statusToast, setStatusToast] = useState<StatusToast | null>(null);
   const [seatOverrides, setSeatOverrides] = useState<Record<number, SeatProfileOverride>>({});
+  const [quickMatchSearching, setQuickMatchSearching] = useState(false);
+  const [quickMatchRemainingSec, setQuickMatchRemainingSec] = useState(0);
+  const [quickMatchTotalSec, setQuickMatchTotalSec] = useState(DEFAULT_QUICK_MATCH_TIMEOUT_SEC);
 
   const roomRef = useRef<OnlineRoomState | null>(null);
   roomRef.current = room;
 
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
+  const quickMatchTimerRef = useRef<number | null>(null);
+  const quickMatchGenRef = useRef(0);
+  const quickMatchParamsRef = useRef<{
+    gameId: GameId;
+    maxSeats: number;
+    playerName: string;
+    characterId: AvatarId;
+    meta?: Record<string, unknown>;
+  } | null>(null);
+  const recentlyKickedSocketsRef = useRef<Map<string, number>>(new Map());
 
   const actionListenersRef = useRef<Set<(env: ClassicsRelayEnvelope) => void>>(new Set());
   const boardSyncListenersRef = useRef<Set<(env: ClassicsRelayEnvelope) => void>>(new Set());
   const rematchListenersRef = useRef<Set<(env: ClassicsRelayEnvelope) => void>>(new Set());
   const gameStartedListenersRef = useRef<Set<(evt: GameStartedEvent) => void>>(new Set());
+  const kickedListenersRef = useRef<Set<(evt: KickedEvent) => void>>(new Set());
+
+  const stopQuickMatchTimer = useCallback(() => {
+    if (quickMatchTimerRef.current !== null) {
+      window.clearInterval(quickMatchTimerRef.current);
+      quickMatchTimerRef.current = null;
+    }
+  }, []);
 
   const pushToast = useCallback((tone: StatusToast['tone'], message: LocalizedText) => {
     toastSeqRef.current += 1;
@@ -296,6 +403,10 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         }
         for (const [idx, s] of prevConnected) {
           if (!nextConnected.has(idx) && s.socketId !== sockId) {
+            const kickedAt = s.socketId ? recentlyKickedSocketsRef.current.get(s.socketId) : undefined;
+            if (kickedAt && Date.now() - kickedAt < 3500) {
+              continue;
+            }
             pushToast('warn', {
               'zh-TW': `${s.name} 已離線，AI 娘已自動接手 P${idx + 1}`,
               en: `${s.name} disconnected — AI took over P${idx + 1}`,
@@ -320,7 +431,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       socketRef.current.connect();
     } else {
       setConnecting(true);
-      const sock = io(`${REALTIME_URL}${CLASSICS_NAMESPACE}`, {
+      const sock = io(`${resolveRealtimeUrl()}${CLASSICS_NAMESPACE}`, {
         transports: ['websocket', 'polling'],
         reconnection: true,
         timeout: 10000,
@@ -336,6 +447,13 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       sock.on('disconnect', (reason) => {
         setConnected(false);
         setPingMs(null);
+        if (quickMatchTimerRef.current !== null) {
+          stopQuickMatchTimer();
+          quickMatchGenRef.current += 1;
+          quickMatchParamsRef.current = null;
+          setQuickMatchSearching(false);
+          setQuickMatchRemainingSec(0);
+        }
         if (roomRef.current && reason !== 'io client disconnect') {
           pushToast('warn', {
             'zh-TW': '與多人伺服器暫時斷線，正在自動重連…',
@@ -351,9 +469,71 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         setError(mapErrorText(err?.message));
       });
 
-      sock.on('room_state', (nextRoom: OnlineRoomState) => {
-        if (nextRoom && typeof nextRoom === 'object') {
+      const handleIncomingRoom = (payload: unknown) => {
+        if (!payload || typeof payload !== 'object') return;
+        const obj = payload as Record<string, unknown>;
+        const nextRoom =
+          obj.room && typeof obj.room === 'object'
+            ? (obj.room as OnlineRoomState)
+            : typeof obj.code === 'string' && Array.isArray(obj.seats)
+              ? (obj as unknown as OnlineRoomState)
+              : null;
+        if (nextRoom) {
           applyRoomUpdate(nextRoom);
+        }
+      };
+
+      sock.on('room_state', handleIncomingRoom);
+      sock.on('room_update', handleIncomingRoom);
+
+      sock.on(
+        'match_found',
+        (data: { room?: OnlineRoomState; seatIndex?: number; created?: boolean }) => {
+          stopQuickMatchTimer();
+          quickMatchGenRef.current += 1;
+          quickMatchParamsRef.current = null;
+          setQuickMatchSearching(false);
+          setQuickMatchRemainingSec(0);
+          if (data?.room && typeof data.room === 'object') {
+            setSeatOverrides({});
+            setRoom(data.room);
+            if (typeof data.seatIndex === 'number') {
+              setMySeatIndex(data.seatIndex);
+            } else {
+              syncMySeatFromRoom(data.room, sock.id ?? null);
+            }
+            setError(null);
+            pushToast('success', {
+              'zh-TW': `快速配對成功！已加入房間 ${data.room.code}`,
+              en: `Match found! Joined room ${data.room.code}`,
+              ja: `マッチ成立！ルーム ${data.room.code} に参加しました`,
+            });
+          }
+        },
+      );
+
+      sock.on('kicked', (data?: KickedEvent) => {
+        stopQuickMatchTimer();
+        quickMatchGenRef.current += 1;
+        quickMatchParamsRef.current = null;
+        setQuickMatchSearching(false);
+        setQuickMatchRemainingSec(0);
+        setRoom(null);
+        setMySeatIndex(0);
+        setSeatOverrides({});
+        setPingMs(null);
+        setError(null);
+        pushToast('warn', {
+          'zh-TW': '已被房主移出房間',
+          en: 'You were removed from the room by the host.',
+          ja: 'ホストによってルームから退出させられました。',
+        });
+        const normalized: KickedEvent = {
+          code: typeof data?.code === 'string' ? data.code : undefined,
+          reason: typeof data?.reason === 'string' ? data.reason : 'KICKED_BY_HOST',
+        };
+        for (const listener of kickedListenersRef.current) {
+          listener(normalized);
         }
       });
 
@@ -457,7 +637,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       sock.once('connect', onConnect);
       sock.once('connect_error', onErr);
     });
-  }, [applyRoomUpdate, pushToast]);
+  }, [applyRoomUpdate, pushToast, stopQuickMatchTimer, syncMySeatFromRoom]);
 
   // Measure live RTT ping every 3.5s while in a room using classics:action ack
   useEffect(() => {
@@ -489,6 +669,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
   // Clean up socket on unmount
   useEffect(() => {
     return () => {
+      stopQuickMatchTimer();
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -497,11 +678,30 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         socketRef.current = null;
       }
     };
-  }, []);
+  }, [stopQuickMatchTimer]);
+
+  const cancelQuickMatch = useCallback(async () => {
+    stopQuickMatchTimer();
+    quickMatchGenRef.current += 1;
+    quickMatchParamsRef.current = null;
+    setQuickMatchSearching(false);
+    setQuickMatchRemainingSec(0);
+    const sock = socketRef.current;
+    if (sock && sock.connected) {
+      try {
+        await emitWithAck(sock, 'cancel_quick_match', {}, 4000);
+      } catch {
+        // Ignore cancel ack timeout
+      }
+    }
+  }, [stopQuickMatchTimer]);
 
   const createRoom = useCallback<ClassicsMultiplayerContextValue['createRoom']>(
-    async ({ gameId, maxSeats, playerName, characterId, meta }) => {
+    async ({ gameId, maxSeats, playerName, characterId, isPublic = true, meta }) => {
       setError(null);
+      if (quickMatchTimerRef.current !== null || quickMatchParamsRef.current) {
+        await cancelQuickMatch();
+      }
       try {
         const sock = await ensureSocket();
         const ack = await emitWithAck<RoomActionAck>(sock, 'create_room', {
@@ -509,7 +709,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
           maxSeats: Math.max(2, Math.min(4, maxSeats)),
           playerName: playerName.trim() || 'Player',
           characterId,
-          isPublic: true,
+          isPublic,
           meta: meta ?? {},
         });
         if (!ack?.ok || !ack.room) {
@@ -521,9 +721,18 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         setRoom(ack.room);
         setMySeatIndex(typeof ack.seatIndex === 'number' ? ack.seatIndex : 0);
         pushToast('success', {
-          'zh-TW': `已建立房間 ${ack.room.code}`,
-          en: `Room ${ack.room.code} created`,
-          ja: `ルーム ${ack.room.code} を作成しました`,
+          'zh-TW':
+            ack.room.isPublic === false
+              ? `已建立私人房間 ${ack.room.code}`
+              : `已建立公開房間 ${ack.room.code}`,
+          en:
+            ack.room.isPublic === false
+              ? `Private room ${ack.room.code} created`
+              : `Public room ${ack.room.code} created`,
+          ja:
+            ack.room.isPublic === false
+              ? `プライベートルーム ${ack.room.code} を作成しました`
+              : `公開ルーム ${ack.room.code} を作成しました`,
         });
         return ack;
       } catch (err) {
@@ -532,7 +741,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         return { ok: false, error: msg };
       }
     },
-    [ensureSocket, pushToast],
+    [cancelQuickMatch, ensureSocket, pushToast],
   );
 
   const joinRoom = useCallback<ClassicsMultiplayerContextValue['joinRoom']>(
@@ -546,6 +755,9 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
           ja: '5文字のルームコードを入力してください。',
         });
         return { ok: false, error: 'Empty code' };
+      }
+      if (quickMatchTimerRef.current !== null || quickMatchParamsRef.current) {
+        await cancelQuickMatch();
       }
       try {
         const sock = await ensureSocket();
@@ -573,38 +785,190 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         return { ok: false, error: msg };
       }
     },
-    [ensureSocket, pushToast],
+    [cancelQuickMatch, ensureSocket, pushToast],
   );
 
   const quickMatch = useCallback<ClassicsMultiplayerContextValue['quickMatch']>(
-    async ({ gameId, maxSeats, playerName, characterId }) => {
+    async ({ gameId, maxSeats, playerName, characterId, meta }) => {
       setError(null);
+      stopQuickMatchTimer();
+      quickMatchGenRef.current += 1;
+      const gen = quickMatchGenRef.current;
+      const cleanName = playerName.trim() || 'Player';
+      const clampedSeats = Math.max(2, Math.min(4, maxSeats));
+
       try {
         const sock = await ensureSocket();
         const ack = await emitWithAck<RoomActionAck>(sock, 'quick_match', {
           gameId,
-          maxSeats: Math.max(2, Math.min(4, maxSeats)),
-          playerName: playerName.trim() || 'Player',
+          maxSeats: clampedSeats,
+          playerName: cleanName,
           characterId,
+          createIfEmpty: false,
         });
-        if (!ack?.ok || !ack.room) {
+
+        if (quickMatchGenRef.current !== gen) {
+          return { ok: false, error: 'Cancelled' };
+        }
+
+        if (!ack?.ok) {
           setError(mapErrorText(ack?.error));
           return { ok: false, error: ack?.error ?? 'Quick match failed' };
         }
-        setSeatOverrides({});
-        setRoom(ack.room);
-        setMySeatIndex(typeof ack.seatIndex === 'number' ? ack.seatIndex : 0);
-        pushToast('success', {
-          'zh-TW': ack.created
-            ? `已為你開啟公開配對房 ${ack.room.code}`
-            : `快速配對成功！已加入房間 ${ack.room.code}`,
-          en: ack.created
-            ? `Opened public room ${ack.room.code}`
-            : `Quick Match found! Joined room ${ack.room.code}`,
-          ja: ack.created
-            ? `公開ルーム ${ack.room.code} を作成しました`
-            : `マッチ成立！ルーム ${ack.room.code} に参加しました`,
-        });
+
+        if (ack.room && (ack.matched || !ack.searching)) {
+          quickMatchParamsRef.current = null;
+          setQuickMatchSearching(false);
+          setQuickMatchRemainingSec(0);
+          setSeatOverrides({});
+          setRoom(ack.room);
+          setMySeatIndex(typeof ack.seatIndex === 'number' ? ack.seatIndex : 0);
+          pushToast('success', {
+            'zh-TW': ack.created
+              ? `已為您自動建立公開房`
+              : `快速配對成功！已加入房間 ${ack.room.code}`,
+            en: ack.created
+              ? `Automatically created a public room for you.`
+              : `Quick Match found! Joined room ${ack.room.code}`,
+            ja: ack.created
+              ? `公開ルームを自動作成しました。`
+              : `マッチ成立！ルーム ${ack.room.code} に参加しました`,
+          });
+          return ack;
+        }
+
+        if (ack.searching) {
+          const totalSec = resolveQuickMatchTimeoutSec();
+          quickMatchParamsRef.current = {
+            gameId,
+            maxSeats: clampedSeats,
+            playerName: cleanName,
+            characterId,
+            meta,
+          };
+          setQuickMatchTotalSec(totalSec);
+          setQuickMatchRemainingSec(totalSec);
+          setQuickMatchSearching(true);
+
+          const deadline = Date.now() + totalSec * 1000;
+          quickMatchTimerRef.current = window.setInterval(() => {
+            if (quickMatchGenRef.current !== gen || roomRef.current) {
+              stopQuickMatchTimer();
+              return;
+            }
+            const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            setQuickMatchRemainingSec(remaining);
+            if (remaining > 0) return;
+
+            stopQuickMatchTimer();
+            quickMatchGenRef.current += 1;
+            const savedParams = quickMatchParamsRef.current;
+            quickMatchParamsRef.current = null;
+
+            void (async () => {
+              if (!savedParams) {
+                setQuickMatchSearching(false);
+                setQuickMatchRemainingSec(0);
+                return;
+              }
+              try {
+                const currentSock = socketRef.current;
+                if (currentSock && currentSock.connected) {
+                  await emitWithAck(currentSock, 'cancel_quick_match', {}, 4000).catch(
+                    () => undefined,
+                  );
+                }
+                if (roomRef.current) {
+                  setQuickMatchSearching(false);
+                  setQuickMatchRemainingSec(0);
+                  return;
+                }
+                const activeSock = await ensureSocket();
+                if (roomRef.current) {
+                  setQuickMatchSearching(false);
+                  setQuickMatchRemainingSec(0);
+                  return;
+                }
+                const createAck = await emitWithAck<RoomActionAck>(activeSock, 'create_room', {
+                  gameId: savedParams.gameId,
+                  maxSeats: savedParams.maxSeats,
+                  playerName: savedParams.playerName,
+                  characterId: savedParams.characterId,
+                  isPublic: true,
+                  meta: savedParams.meta ?? {},
+                });
+                setQuickMatchSearching(false);
+                setQuickMatchRemainingSec(0);
+                if (!createAck?.ok || !createAck.room) {
+                  setError(mapErrorText(createAck?.error));
+                  return;
+                }
+                setSeatOverrides({});
+                setRoom(createAck.room);
+                setMySeatIndex(
+                  typeof createAck.seatIndex === 'number' ? createAck.seatIndex : 0,
+                );
+                pushToast('success', {
+                  'zh-TW': '已為您自動建立公開房',
+                  en: 'Automatically created a public room for you.',
+                  ja: '公開ルームを自動作成しました。',
+                });
+              } catch (err) {
+                setQuickMatchSearching(false);
+                setQuickMatchRemainingSec(0);
+                const msg = err instanceof Error ? err.message : String(err);
+                setError(mapErrorText(msg));
+              }
+            })();
+          }, 200);
+
+          return ack;
+        }
+
+        setError(mapErrorText(ack.error));
+        return { ok: false, error: ack.error ?? 'Quick match failed' };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(mapErrorText(msg));
+        return { ok: false, error: msg };
+      }
+    },
+    [ensureSocket, pushToast, stopQuickMatchTimer],
+  );
+
+  const setVisibility = useCallback<ClassicsMultiplayerContextValue['setVisibility']>(
+    async (isPublic) => {
+      setError(null);
+      const sock = socketRef.current;
+      if (!sock || !sock.connected || !roomRef.current) {
+        return { ok: false, error: 'Not in a room' };
+      }
+      try {
+        const ack = await emitWithAck<RoomActionAck>(sock, 'set_visibility', { isPublic });
+        if (!ack?.ok) {
+          setError(mapErrorText(ack?.error));
+          return { ok: false, error: ack?.error ?? 'Failed to update visibility' };
+        }
+        const nextPublic = ack.room?.isPublic ?? ack.isPublic ?? isPublic;
+        if (ack.room) {
+          applyRoomUpdate(ack.room);
+        } else {
+          setRoom((prev) => (prev ? { ...prev, isPublic: nextPublic } : prev));
+        }
+        pushToast(
+          'info',
+          nextPublic
+            ? {
+                'zh-TW': '房間已切換為公開（支援快速配對）',
+                en: 'Room switched to Public (Quick Match enabled).',
+                ja: 'ルームを公開に変更しました（クイックマッチ対応）。',
+              }
+            : {
+                'zh-TW': '房間已切換為私人（僅限房號加入）',
+                en: 'Room switched to Private (Room code only).',
+                ja: 'ルームをプライベートに変更しました（コード参加のみ）。',
+              },
+        );
         return ack;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -612,7 +976,49 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
         return { ok: false, error: msg };
       }
     },
-    [ensureSocket, pushToast],
+    [applyRoomUpdate, pushToast],
+  );
+
+  const kickPlayer = useCallback<ClassicsMultiplayerContextValue['kickPlayer']>(
+    async ({ targetSocketId, seatIndex }) => {
+      setError(null);
+      const sock = socketRef.current;
+      const curRoom = roomRef.current;
+      if (!sock || !sock.connected || !curRoom) {
+        return { ok: false, error: 'Not in a room' };
+      }
+      const targetSeat = curRoom.seats.find(
+        (s) => s.socketId === targetSocketId || s.seatIndex === seatIndex,
+      );
+      const targetName = targetSeat?.name?.trim() || `P${seatIndex + 1}`;
+      recentlyKickedSocketsRef.current.set(targetSocketId, Date.now());
+      try {
+        const ack = await emitWithAck<RoomActionAck>(sock, 'kick_player', {
+          targetSocketId,
+          seatIndex,
+        });
+        if (!ack?.ok) {
+          recentlyKickedSocketsRef.current.delete(targetSocketId);
+          setError(mapErrorText(ack?.error));
+          return { ok: false, error: ack?.error ?? 'Failed to kick player' };
+        }
+        if (ack.room) {
+          applyRoomUpdate(ack.room);
+        }
+        pushToast('info', {
+          'zh-TW': `已將 ${targetName} 移出房間`,
+          en: `Removed ${targetName} from the room.`,
+          ja: `${targetName} をルームから退出させました。`,
+        });
+        return ack;
+      } catch (err) {
+        recentlyKickedSocketsRef.current.delete(targetSocketId);
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(mapErrorText(msg));
+        return { ok: false, error: msg };
+      }
+    },
+    [applyRoomUpdate, pushToast],
   );
 
   const leaveRoom = useCallback(async () => {
@@ -724,6 +1130,13 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
     };
   }, []);
 
+  const onKicked = useCallback((handler: (evt: KickedEvent) => void) => {
+    kickedListenersRef.current.add(handler);
+    return () => {
+      kickedListenersRef.current.delete(handler);
+    };
+  }, []);
+
   const isOnline = Boolean(room);
   const isHost = Boolean(room && mySocketId && room.hostId === mySocketId);
 
@@ -740,9 +1153,15 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       error,
       statusToast,
       seatOverrides,
+      quickMatchSearching,
+      quickMatchRemainingSec,
+      quickMatchTotalSec,
       createRoom,
       joinRoom,
       quickMatch,
+      cancelQuickMatch,
+      setVisibility,
+      kickPlayer,
       leaveRoom,
       syncSelectedGame,
       syncAvatarChange,
@@ -754,6 +1173,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       onBoardSync,
       onRematch,
       onGameStarted,
+      onKicked,
       clearError,
       dismissToast,
     }),
@@ -769,9 +1189,15 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       error,
       statusToast,
       seatOverrides,
+      quickMatchSearching,
+      quickMatchRemainingSec,
+      quickMatchTotalSec,
       createRoom,
       joinRoom,
       quickMatch,
+      cancelQuickMatch,
+      setVisibility,
+      kickPlayer,
       leaveRoom,
       syncSelectedGame,
       syncAvatarChange,
@@ -783,6 +1209,7 @@ export const ClassicsMultiplayerProvider: React.FC<{ children: React.ReactNode }
       onBoardSync,
       onRematch,
       onGameStarted,
+      onKicked,
       clearError,
       dismissToast,
     ],
@@ -803,9 +1230,15 @@ const OFFLINE_FALLBACK: ClassicsMultiplayerContextValue = {
   error: null,
   statusToast: null,
   seatOverrides: {},
+  quickMatchSearching: false,
+  quickMatchRemainingSec: 0,
+  quickMatchTotalSec: DEFAULT_QUICK_MATCH_TIMEOUT_SEC,
   createRoom: async () => ({ ok: false, error: 'Multiplayer provider not mounted' }),
   joinRoom: async () => ({ ok: false, error: 'Multiplayer provider not mounted' }),
   quickMatch: async () => ({ ok: false, error: 'Multiplayer provider not mounted' }),
+  cancelQuickMatch: async () => {},
+  setVisibility: async () => ({ ok: false, error: 'Multiplayer provider not mounted' }),
+  kickPlayer: async () => ({ ok: false, error: 'Multiplayer provider not mounted' }),
   leaveRoom: async () => {},
   syncSelectedGame: () => {},
   syncAvatarChange: () => {},
@@ -817,6 +1250,7 @@ const OFFLINE_FALLBACK: ClassicsMultiplayerContextValue = {
   onBoardSync: () => () => {},
   onRematch: () => () => {},
   onGameStarted: () => () => {},
+  onKicked: () => () => {},
   clearError: () => {},
   dismissToast: () => {},
 };

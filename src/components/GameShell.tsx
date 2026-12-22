@@ -152,7 +152,11 @@ export const GameShell: React.FC<GameShellProps> = ({
 
       <main className="pc-felt-stage">
         {mp.statusToast && (
-          <div className={`pc-mp-toast pc-mp-toast--table pc-mp-toast--${mp.statusToast.tone}`} role="status">
+          <div
+            className={`pc-mp-toast pc-mp-toast--table pc-mp-toast--${mp.statusToast.tone}`}
+            data-testid="pc-mp-toast"
+            role="status"
+          >
             <span>{pick(mp.statusToast.message)}</span>
           </div>
         )}
