@@ -39,6 +39,10 @@ import { TalkingMascot, type LastMatchSummary } from './TalkingMascot';
 export interface ParlorHubProps {
   save: ClassicsSaveData;
   lastMatch: LastMatchSummary | null;
+  selectedCategory: 'all' | GameCategory;
+  selectedGameId: GameId;
+  onChangeCategory: (cat: 'all' | GameCategory) => void;
+  onChangeSelectedGame: (gameId: GameId) => void;
   onSelectGame: (gameId: GameId) => void;
   onSetLocale: (loc: Locale) => void;
   onSetSeatAvatar: (seatIndex: number, avatarId: AvatarId) => void;
@@ -65,6 +69,10 @@ const MEDAL_DISPLAY: Record<MedalTier, string> = {
 export const ParlorHub: React.FC<ParlorHubProps> = ({
   save,
   lastMatch,
+  selectedCategory,
+  selectedGameId,
+  onChangeCategory,
+  onChangeSelectedGame,
   onSelectGame,
   onSetLocale,
   onSetSeatAvatar,
@@ -75,22 +83,21 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
   const { locale, pick } = useI18n();
   const mp = useClassicsMultiplayer();
 
-  const [category, setCategory] = useState<'all' | GameCategory>('all');
-  const [activeIndex, setActiveIndex] = useState<number>(2); // Start centered on Chess for iconic 3D showcase!
   const [charPickerOpen, setCharPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mpModalOpen, setMpModalOpen] = useState(false);
 
   const filteredGames = useMemo(
     () =>
-      category === 'all'
+      selectedCategory === 'all'
         ? GAMES_CATALOG
-        : GAMES_CATALOG.filter((g) => g.category === category),
-    [category],
+        : GAMES_CATALOG.filter((g) => g.category === selectedCategory),
+    [selectedCategory],
   );
 
-  const safeIndex = Math.max(0, Math.min(activeIndex, filteredGames.length - 1));
-  const activeGame = filteredGames[safeIndex] ?? GAMES_CATALOG[0];
+  const matchedIndex = filteredGames.findIndex((g) => g.id === selectedGameId);
+  const safeIndex = matchedIndex >= 0 ? matchedIndex : 0;
+  const activeGame = filteredGames[safeIndex] ?? filteredGames[0] ?? GAMES_CATALOG[0];
 
   // Track last synced game to prevent feedback loops
   const lastSyncedGameRef = useRef<GameId | null>(null);
@@ -98,18 +105,13 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
   const jumpCarouselToGame = useCallback(
     (targetGameId: GameId) => {
       if (!GAME_MAP[targetGameId]) return;
-      const idxInCurrent = filteredGames.findIndex((g) => g.id === targetGameId);
-      if (idxInCurrent >= 0) {
-        setActiveIndex(idxInCurrent);
-        return;
+      const inCurrent = filteredGames.some((g) => g.id === targetGameId);
+      if (!inCurrent) {
+        onChangeCategory('all');
       }
-      setCategory('all');
-      const idxInAll = GAMES_CATALOG.findIndex((g) => g.id === targetGameId);
-      if (idxInAll >= 0) {
-        setActiveIndex(idxInAll);
-      }
+      onChangeSelectedGame(targetGameId);
     },
-    [filteredGames],
+    [filteredGames, onChangeCategory, onChangeSelectedGame],
   );
 
   // Host broadcasts active 3D carousel selection to all guests in real time
@@ -147,25 +149,31 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
     }
   }, [mp.isOnline]);
 
-  // Reset to first game when switching categories cleanly
+  // Switch category cleanly and map selection by GameId (never stale index)
   const handleSelectCategory = (cat: 'all' | GameCategory) => {
     parlorAudio.unlock();
     parlorAudio.playUiClick();
-    setCategory(cat);
-    setActiveIndex(0);
+    const nextList =
+      cat === 'all'
+        ? GAMES_CATALOG
+        : GAMES_CATALOG.filter((g) => g.category === cat);
+    onChangeCategory(cat);
+    if (!nextList.some((g) => g.id === selectedGameId) && nextList[0]) {
+      onChangeSelectedGame(nextList[0].id);
+    }
   };
 
   const stepCarousel = useCallback(
     (delta: number) => {
       parlorAudio.unlock();
       parlorAudio.playUiClick();
-      setActiveIndex((prev) => {
-        const len = filteredGames.length;
-        if (len <= 0) return 0;
-        return (prev + delta + len) % len;
-      });
+      const len = filteredGames.length;
+      if (len <= 0) return;
+      const nextIdx = (safeIndex + delta + len) % len;
+      const nextGame = filteredGames[nextIdx];
+      if (nextGame) onChangeSelectedGame(nextGame.id);
     },
-    [filteredGames.length],
+    [filteredGames, onChangeSelectedGame, safeIndex],
   );
 
   const handleLaunch = useCallback(
@@ -313,9 +321,13 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
         onSelectIndex={(idx) => {
           parlorAudio.unlock();
           parlorAudio.playUiClick();
-          setActiveIndex(idx);
+          const chosen = filteredGames[idx];
+          if (chosen) onChangeSelectedGame(chosen.id);
         }}
-        onLaunchGame={handleLaunch}
+        onPokeCenterModel={() => {
+          parlorAudio.unlock();
+          parlorAudio.playUiClick();
+        }}
       />
 
       {/* === TOP MINIMAL CYBERPUNK NAV BAR === */}
@@ -331,7 +343,7 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
               <button
                 key={cat}
                 type="button"
-                className={`pc-cyber-cat-btn ${category === cat ? 'pc-cyber-cat-btn--active' : ''}`}
+                className={`pc-cyber-cat-btn ${selectedCategory === cat ? 'pc-cyber-cat-btn--active' : ''}`}
                 onClick={() => handleSelectCategory(cat)}
               >
                 {cat === 'all' && <Sparkles size={13} />}
@@ -649,6 +661,8 @@ export const ParlorHub: React.FC<ParlorHubProps> = ({
           <button
             type="button"
             className="pc-cyber-play-btn"
+            data-testid="pc-start-match-btn"
+            data-active-game={activeGame.id}
             onClick={() => handleLaunch(activeGame.id)}
           >
             <Play size={17} fill="currentColor" />

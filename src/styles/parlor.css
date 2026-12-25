@@ -1187,6 +1187,24 @@ button:disabled {
   gap: 8px;
 }
 
+.pc-exit-modal-card {
+  border-color: rgba(251, 113, 133, 0.55);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.78), 0 0 28px rgba(251, 113, 133, 0.16);
+}
+
+.pc-btn--danger {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.88), rgba(159, 18, 57, 0.92));
+  border-color: rgba(253, 164, 175, 0.65);
+  color: #fff1f2;
+  font-weight: 700;
+}
+
+.pc-btn--danger:hover {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.95), rgba(190, 18, 60, 0.95));
+  border-color: #fda4af;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.42);
+}
+
 .pc-modal-status {
   padding: 9px 12px;
   border-radius: 10px;

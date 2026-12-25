@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Crown,
   HelpCircle,
@@ -48,6 +49,19 @@ export const GameShell: React.FC<GameShellProps> = ({
   const { pick } = useI18n();
   const mp = useClassicsMultiplayer();
   const [showRules, setShowRules] = useState(false);
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+
+  useEffect(() => {
+    if (!confirmExitOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setConfirmExitOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmExitOpen]);
 
   return (
     <div className="pc-table-viewport">
@@ -56,9 +70,10 @@ export const GameShell: React.FC<GameShellProps> = ({
           <button
             type="button"
             className="pc-btn pc-btn--sm"
+            data-testid="pc-exit-game-btn"
             onClick={() => {
               parlorAudio.playUiClick();
-              onBack();
+              setConfirmExitOpen(true);
             }}
           >
             <ArrowLeft size={15} />
@@ -202,6 +217,63 @@ export const GameShell: React.FC<GameShellProps> = ({
                   }}
                 >
                   {pick({ 'zh-TW': '回沙龍大廳', en: 'Salon Hub', ja: 'サロンへ' })}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {confirmExitOpen && (
+          <div
+            className="pc-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pc-exit-confirm-title"
+            data-testid="pc-exit-confirm-modal"
+            onClick={() => setConfirmExitOpen(false)}
+          >
+            <div className="pc-modal-card pc-exit-modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="pc-modal-head">
+                <div id="pc-exit-confirm-title" className="pc-modal-title">
+                  <AlertTriangle size={18} />
+                  <span>
+                    {pick({
+                      'zh-TW': '確定要離開目前對局嗎？',
+                      en: 'Leave Current Match?',
+                      ja: '現在の対局を終了しますか？',
+                    })}
+                  </span>
+                </div>
+              </div>
+              <p className="pc-modal-desc">
+                {pick({
+                  'zh-TW': `即將離開「${pick(game.title)}」並返回 3D 沙龍大廳，目前尚未結算的進度將不會保存。`,
+                  en: `You are about to exit "${pick(game.title)}" and return to the 3D Salon Hub. Unfinished match progress will not be saved.`,
+                  ja: `「${pick(game.title)}」を終了して 3D サロンへ戻ります。進行中の対局データは保存されません。`,
+                })}
+              </p>
+              <div className="pc-modal-row">
+                <button
+                  type="button"
+                  className="pc-btn"
+                  data-testid="pc-exit-cancel-btn"
+                  onClick={() => {
+                    parlorAudio.playUiClick();
+                    setConfirmExitOpen(false);
+                  }}
+                >
+                  {pick({ 'zh-TW': '繼續遊玩', en: 'Stay', ja: '続ける' })}
+                </button>
+                <button
+                  type="button"
+                  className="pc-btn pc-btn--danger"
+                  data-testid="pc-exit-confirm-btn"
+                  onClick={() => {
+                    parlorAudio.playUiClick();
+                    setConfirmExitOpen(false);
+                    onBack();
+                  }}
+                >
+                  {pick({ 'zh-TW': '確定離開', en: 'Leave Game', ja: '退出する' })}
                 </button>
               </div>
             </div>

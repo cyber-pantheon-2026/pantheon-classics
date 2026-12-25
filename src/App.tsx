@@ -18,6 +18,7 @@ import { initParlorTextures } from './systems/textures';
 import type {
   AvatarId,
   ClassicsSaveData,
+  GameCategory,
   GameId,
   GameResultPayload,
   Locale,
@@ -30,6 +31,8 @@ const PantheonClassicsShell: React.FC = () => {
     ...loadLocalSave(),
     humanCount: 1,
   }));
+  const [selectedCategory, setSelectedCategory] = useState<'all' | GameCategory>('all');
+  const [selectedGameId, setSelectedGameId] = useState<GameId>('chess');
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
   const [matchKey, setMatchKey] = useState<number>(1);
   const [matchResult, setMatchResult] = useState<GameResultPayload | null>(null);
@@ -67,6 +70,7 @@ const PantheonClassicsShell: React.FC = () => {
         return;
       }
       if (seed !== undefined) lastLaunchedSeedRef.current = seed;
+      setSelectedGameId(targetGameId);
       setActiveGameId(targetGameId);
       setMatchResult(null);
       setMatchKey((k) => k + 1);
@@ -158,6 +162,7 @@ const PantheonClassicsShell: React.FC = () => {
     (gameId: GameId) => {
       const seed = Math.floor(Math.random() * 1_000_000_000);
       lastLaunchedSeedRef.current = seed;
+      setSelectedGameId(gameId);
       setActiveGameId(gameId);
       setMatchResult(null);
       setMatchKey((k) => k + 1);
@@ -236,6 +241,10 @@ const PantheonClassicsShell: React.FC = () => {
         <ParlorHub
           save={save}
           lastMatch={lastMatch}
+          selectedCategory={selectedCategory}
+          selectedGameId={selectedGameId}
+          onChangeCategory={setSelectedCategory}
+          onChangeSelectedGame={setSelectedGameId}
           onSelectGame={handleSelectGame}
           onSetLocale={handleSetLocale}
           onSetSeatAvatar={handleSetSeatAvatar}

@@ -10,10 +10,18 @@ export interface CyberCafeCarousel3DProps {
   games: readonly GameMeta[];
   activeIndex: number;
   onSelectIndex: (index: number) => void;
-  onLaunchGame: (gameId: GameId) => void;
+  onPokeCenterModel?: (gameId: GameId) => void;
 }
 
 const ITEM_SPACING = 2.75;
+
+function shortestWrappedDelta(fromPos: number, toIndex: number, len: number): number {
+  if (len <= 1) return 0;
+  const fromMod = ((fromPos % len) + len) % len;
+  let d = ((toIndex - fromMod) % len + len) % len;
+  if (d > len / 2) d -= len;
+  return d;
+}
 
 declare global {
   interface Window {
@@ -22,6 +30,8 @@ declare global {
       triangles: number;
       fps: number;
       activeGameId: string;
+      scrollPos: number;
+      pokeCount: number;
     };
   }
 }
@@ -30,18 +40,21 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
   games,
   activeIndex,
   onSelectIndex,
-  onLaunchGame,
+  onPokeCenterModel,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const gamesRef = useRef(games);
   const activeIndexRef = useRef(activeIndex);
   const onSelectRef = useRef(onSelectIndex);
-  const onLaunchRef = useRef(onLaunchGame);
+  const onPokeRef = useRef(onPokeCenterModel);
+  const scrollStateRef = useRef<{ pos: number }>({ pos: activeIndex });
+  const holoPulseRef = useRef<{ value: number }>({ value: 0 });
+  const pokeCountRef = useRef<number>(0);
 
   gamesRef.current = games;
   activeIndexRef.current = activeIndex;
   onSelectRef.current = onSelectIndex;
-  onLaunchRef.current = onLaunchGame;
+  onPokeRef.current = onPokeCenterModel;
 
   // Refs to Three.js scene structures updated when games or activeIndex change
   const sceneStateRef = useRef<{
@@ -52,6 +65,7 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
       spinner: THREE.Group;
       shadow: THREE.Mesh;
       floatState: { lift: number; scale: number };
+      pokeState: { hopY: number; spinOffset: number; scaleX: number; scaleY: number; tiltZ: number };
     }>;
     holoAccentMat: THREE.MeshBasicMaterial;
   } | null>(null);
@@ -306,14 +320,74 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
       renderer.domElement.style.cursor = idx >= 0 ? 'pointer' : 'default';
     };
 
+    const triggerCutePoke = (idx: number) => {
+      const st = sceneStateRef.current;
+      const item = st?.items[idx];
+      if (!item) return;
+
+      pokeCountRef.current += 1;
+      gsap.killTweensOf(item.pokeState);
+      item.pokeState.spinOffset = 0;
+
+      const tl = gsap.timeline();
+      // Cute squash wind-up
+      tl.to(item.pokeState, {
+        scaleX: 1.18,
+        scaleY: 0.82,
+        hopY: -0.05,
+        duration: 0.08,
+        ease: 'power2.in',
+      })
+        // Joyful hop + 360° celebratory twirl + playful tilt
+        .to(item.pokeState, {
+          scaleX: 0.9,
+          scaleY: 1.16,
+          hopY: 0.42,
+          spinOffset: Math.PI * 2,
+          tiltZ: 0.16,
+          duration: 0.28,
+          ease: 'power2.out',
+        })
+        // Mid-air cute counter-wobble
+        .to(item.pokeState, {
+          tiltZ: -0.11,
+          duration: 0.12,
+          ease: 'sine.inOut',
+        })
+        // Soft elastic landing
+        .to(item.pokeState, {
+          scaleX: 1,
+          scaleY: 1,
+          hopY: 0,
+          tiltZ: 0,
+          duration: 0.36,
+          ease: 'elastic.out(1.1, 0.45)',
+          onComplete: () => {
+            item.pokeState.spinOffset = 0;
+          },
+        });
+
+      // Holographic pedestal sparkle pulse
+      gsap.killTweensOf(holoPulseRef.current);
+      holoPulseRef.current.value = 1;
+      gsap.to(holoPulseRef.current, {
+        value: 0,
+        duration: 0.65,
+        ease: 'power2.out',
+      });
+
+      const g = gamesRef.current[idx];
+      if (g) onPokeRef.current?.(g.id);
+    };
+
     const handleClick = (e: MouseEvent) => {
       // Ignore synthetic click fired immediately after a horizontal touch swipe
       if (performance.now() - lastSwipeAt < 350) return;
       const idx = pickItemIndex(e.clientX, e.clientY);
       if (idx < 0) return;
       if (idx === activeIndexRef.current) {
-        const g = gamesRef.current[idx];
-        if (g) onLaunchRef.current(g.id);
+        // Play cute bounce + twirl animation instead of launching the game
+        triggerCutePoke(idx);
       } else {
         onSelectRef.current(idx);
       }
@@ -395,13 +469,17 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
       const st = sceneStateRef.current;
 
       // Animate holographic platform pulse & rising sparkles
-      holoOuter.rotation.z = t * 0.45;
-      holoInner.rotation.z = -t * 0.72;
-      holoOuterMat.opacity = 0.65 + Math.sin(t * 3.0) * 0.16;
+      const pulse = holoPulseRef.current.value;
+      holoOuter.rotation.z = t * (0.45 + pulse * 1.6);
+      holoInner.rotation.z = -t * (0.72 + pulse * 2.1);
+      holoOuterMat.opacity = Math.min(1, 0.65 + Math.sin(t * 3.0) * 0.16 + pulse * 0.35);
+      const holoScale = 1 + pulse * 0.16;
+      holoOuter.scale.setScalar(holoScale);
+      holoInner.scale.setScalar(1 + pulse * 0.22);
 
       const posAttr = pGeo.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < particleCount; i++) {
-        let py = posAttr.getY(i) + pSpeeds[i] * dt;
+        let py = posAttr.getY(i) + pSpeeds[i] * (1 + pulse * 2.2) * dt;
         if (py > 1.75) py = 0.04;
         posAttr.setY(i, py);
       }
@@ -409,24 +487,43 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
 
       if (st) {
         const curIdx = activeIndexRef.current;
-        for (let i = 0; i < st.items.length; i++) {
+        const len = st.items.length;
+        const scrollPos = scrollStateRef.current.pos;
+        for (let i = 0; i < len; i++) {
           const item = st.items[i];
-          const dist = Math.abs(i - curIdx);
-          item.holder.visible = dist <= 4;
+          // Seamless infinite circular wrap around scrollPos
+          const rel = len > 1 ? shortestWrappedDelta(scrollPos, i, len) : 0;
+          item.holder.position.x = rel * ITEM_SPACING;
+          item.holder.visible = Math.abs(rel) <= 4.2;
           if (!item.holder.visible) continue;
 
+          const ps = item.pokeState;
           if (i === curIdx) {
             // Selected model floats gracefully above the cafe countertop & spins smoothly
-            item.spinner.position.y = item.floatState.lift + Math.sin(t * 2.4) * 0.075;
+            item.spinner.position.y = item.floatState.lift + Math.sin(t * 2.4) * 0.075 + ps.hopY;
             item.spinner.rotation.y += dt * 0.68;
-            item.spinner.scale.setScalar(item.floatState.scale);
-            item.shadow.scale.setScalar(0.85 - Math.sin(t * 2.4) * 0.06);
-            (item.shadow.material as THREE.MeshBasicMaterial).opacity = 0.28;
+            item.spinner.rotation.z = ps.tiltZ;
+            const baseScale = item.floatState.scale;
+            item.spinner.scale.set(
+              baseScale * ps.scaleX,
+              baseScale * ps.scaleY,
+              baseScale * ps.scaleX,
+            );
+            // Apply celebratory spin boost on inner model group if present
+            if (item.spinner.children[0]) {
+              item.spinner.children[0].rotation.y = ps.spinOffset;
+            }
+            item.shadow.scale.setScalar(Math.max(0.45, 0.85 - Math.sin(t * 2.4) * 0.06 - ps.hopY * 0.55));
+            (item.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.14, 0.28 - ps.hopY * 0.22);
           } else {
             // Unselected models rest peacefully on the cafe countertop
             item.spinner.position.y = item.floatState.lift;
             item.spinner.rotation.y += (Math.sin(t * 0.6 + i) * 0.08 - 0.22 - item.spinner.rotation.y) * Math.min(1, dt * 4);
+            item.spinner.rotation.z = 0;
             item.spinner.scale.setScalar(item.floatState.scale);
+            if (item.spinner.children[0]) {
+              item.spinner.children[0].rotation.y = 0;
+            }
             item.shadow.scale.setScalar(1.0);
             (item.shadow.material as THREE.MeshBasicMaterial).opacity = 0.48;
           }
@@ -441,6 +538,8 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
         triangles: renderer.info.render.triangles,
         fps: measuredFps,
         activeGameId: activeGame?.id ?? '',
+        scrollPos: scrollStateRef.current.pos,
+        pokeCount: pokeCountRef.current,
       };
     };
 
@@ -455,7 +554,8 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
       renderer.domElement.removeEventListener('touchstart', handleTouchStart);
       renderer.domElement.removeEventListener('touchend', handleTouchEnd);
       renderer.domElement.removeEventListener('wheel', handleWheel);
-      gsap.killTweensOf(rowGroup.position);
+      gsap.killTweensOf(scrollStateRef.current);
+      gsap.killTweensOf(holoPulseRef.current);
       tableTex?.dispose();
       envRT.dispose();
       pmrem.dispose();
@@ -514,27 +614,41 @@ export const CyberCafeCarousel3D: React.FC<CyberCafeCarousel3DProps> = ({
         lift: isCur ? 0.56 : 0,
         scale: isCur ? 1.18 : 0.88,
       };
+      const pokeState = {
+        hopY: 0,
+        spinOffset: 0,
+        scaleX: 1,
+        scaleY: 1,
+        tiltZ: 0,
+      };
       spinner.position.y = floatState.lift;
       spinner.scale.setScalar(floatState.scale);
 
       st.rowGroup.add(holder);
-      st.items.push({ id: game.id, holder, spinner, shadow, floatState });
+      st.items.push({ id: game.id, holder, spinner, shadow, floatState, pokeState });
     });
 
-    st.rowGroup.position.x = -activeIndex * ITEM_SPACING;
+    gsap.killTweensOf(scrollStateRef.current);
+    scrollStateRef.current.pos = activeIndex;
+    st.rowGroup.position.x = 0;
   }, [games]);
 
-  // Smooth GSAP slide + float animation when activeIndex changes
+  // Smooth GSAP infinite-loop shortest-path slide + float animation when activeIndex changes
   useEffect(() => {
     const st = sceneStateRef.current;
     if (!st) return;
 
-    gsap.to(st.rowGroup.position, {
-      x: -activeIndex * ITEM_SPACING,
-      duration: 0.55,
-      ease: 'power3.out',
-      overwrite: 'auto',
-    });
+    const len = games.length;
+    if (len > 0) {
+      const delta = shortestWrappedDelta(scrollStateRef.current.pos, activeIndex, len);
+      const targetPos = scrollStateRef.current.pos + delta;
+      gsap.to(scrollStateRef.current, {
+        pos: targetPos,
+        duration: 0.55,
+        ease: 'power3.out',
+        overwrite: 'auto',
+      });
+    }
 
     const curGame = games[activeIndex];
     if (curGame) {
